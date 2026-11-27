@@ -7,6 +7,7 @@
 
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::sync::Mutex;
 
 // libc does not export these on every platform; the symbols come from libSystem
 // on macOS and glibc on Linux.
@@ -18,6 +19,10 @@ extern "C" {
 const NO_ARGUMENT: libc::c_int = 0;
 const REQUIRED_ARGUMENT: libc::c_int = 1;
 const OPTIONAL_ARGUMENT: libc::c_int = 2;
+
+/// `getopt_long` keeps its state in globals; serialize calls so parallel tests
+/// and any future threaded caller cannot corrupt each other.
+static GETOPT_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HasArg {
@@ -72,6 +77,8 @@ pub fn parse(
     optstring: &str,
     longopts: &'static [OptDef],
 ) -> (Vec<ParsedOpt>, Vec<OsString>) {
+    let _guard = GETOPT_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+
     let cargv: Vec<CString> = argv
         .iter()
         .map(|arg| CString::new(arg.as_bytes()).expect("argument contains NUL"))
