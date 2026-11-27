@@ -117,3 +117,19 @@ fn non_utf8_query_survives_verbose() {
         .windows(b"Query string: \"caf\xe9.net\"\n\n".len())
         .any(|window| window == b"Query string: \"caf\xe9.net\"\n\n"));
 }
+
+#[test]
+fn version_names_project_upstream_and_license() {
+    use std::process::Command;
+    let output = Command::new(env!("CARGO_BIN_EXE_whois"))
+        .arg("--version")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "whois 0.1.0\n\nBased on whois 5.6.6 by Marco d'Itri.\nLicense GPL-2.0-or-later.\nCopyright (C) Roland Moriz\nhttps://github.com/rmoriz/whois\n"
+    );
+}

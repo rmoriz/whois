@@ -7,12 +7,10 @@ use std::os::unix::ffi::OsStrExt;
 
 use crate::getopt::{self, HasArg, OptDef, ParsedOpt};
 use crate::i18n;
-use crate::printf::{self, Arg};
 use crate::whois::normalize;
 
 const RIPEFLAGS: &[u8] = b"abBcdFGKlLmMrRx";
 const RIPEFLAGSP: &[u8] = b"gisTtvq";
-const BUG_ADDRESS: &str = "<md+whois@linux.it>";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryMode {
@@ -356,9 +354,11 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
         3 => usage(0),
         2 => cli.verbose = true,
         1 => {
-            let format = i18n::gettext("Version %s.\n\nReport bugs to %s.\n");
-            let rendered =
-                printf::format(&format, &[Arg::Str(crate::VERSION), Arg::Str(BUG_ADDRESS)]);
+            let rendered = format!(
+                "whois {}\n\nBased on whois {} by Marco d'Itri.\nLicense GPL-2.0-or-later.\nCopyright (C) Roland Moriz\nhttps://github.com/rmoriz/whois\n",
+                env!("CARGO_PKG_VERSION"),
+                crate::BASE_VERSION
+            );
             let stdout = std::io::stdout();
             let mut handle = stdout.lock();
             let _ = handle.write_all(rendered.as_bytes());

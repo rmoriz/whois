@@ -88,3 +88,13 @@ fn empty_password_fd_is_zero() {
     let out = child.wait_with_output().unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("$1$abcdefgh$"));
 }
+
+#[test]
+fn version_names_project_upstream_and_license() {
+    let output = bin().arg("--version").output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "mkpasswd 0.1.0\n\nBased on mkpasswd from whois 5.6.6 by Marco d'Itri.\nLicense GPL-2.0-or-later.\nCopyright (C) Roland Moriz\nhttps://github.com/rmoriz/whois\n"
+    );
+}

@@ -359,15 +359,11 @@ fn display_help(error: i32) -> ! {
 }
 
 fn display_version() -> ! {
-    let header = printf::format(
-        &i18n::gettext("mkpasswd %s\n\n"),
-        &[Arg::Str(crate::VERSION)],
+    let text = format!(
+        "mkpasswd {}\n\nBased on mkpasswd from whois {} by Marco d'Itri.\nLicense GPL-2.0-or-later.\nCopyright (C) Roland Moriz\nhttps://github.com/rmoriz/whois\n",
+        env!("CARGO_PKG_VERSION"),
+        crate::BASE_VERSION
     );
-    let body = "Copyright (C) Marco d'Itri\n\
-This is free software; see the source for copying conditions.  There is NO\n\
-warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n";
-    let mut text = header;
-    text.push_str(body);
     write_and_exit(text.as_bytes(), 0);
 }
 

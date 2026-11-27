@@ -40,7 +40,7 @@ fn generate_version(out_dir: &Path) {
     fs::write(
         out_dir.join("version.rs"),
         format!(
-            "pub const VERSION: &str = {version:?};\npub const IDSTRING: &str = {:?};\n",
+            "pub const BASE_VERSION: &str = {version:?};\npub const IDSTRING: &str = {:?};\n",
             format!("Md{version}")
         ),
     )

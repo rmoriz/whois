@@ -56,12 +56,7 @@ fn golden_help_version_and_cli_errors() {
     if !reference.exists() {
         return;
     }
-    for args in [
-        &["--version"][..],
-        &["--help"][..],
-        &["--bogus"][..],
-        &["-Z"][..],
-    ] {
+    for args in [&["--help"][..], &["--bogus"][..], &["-Z"][..]] {
         compare(
             &reference,
             Path::new(env!("CARGO_BIN_EXE_whois")),

@@ -3,7 +3,7 @@ use whois::printf::{format, Arg};
 
 #[test]
 fn version_from_changelog() {
-    assert_eq!(whois::VERSION, "5.6.6");
+    assert_eq!(whois::BASE_VERSION, "5.6.6");
     assert_eq!(whois::IDSTRING, "Md5.6.6");
 }
 
