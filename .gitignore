@@ -1,0 +1,4 @@
+/target
+/reference
+/tests/tmp
+*.mo
