@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Query normalization and server/port splitting.
+
+use crate::idn;
+
+/// Removes trailing dots/blanks and converts the last token to punycode.
+pub fn normalize_domain(domain: &[u8]) -> Vec<u8> {
+    let mut result = domain.to_vec();
+    while result.len() > 1
+        && matches!(result.last(), Some(b'.') | Some(b' ') | Some(b'\t'))
+    {
+        result.pop();
+    }
+
+    if result.first() == Some(&b'!') {
+        return result;
+    }
+
+    if let Some(space) = result.iter().rposition(|&byte| byte == b' ') {
+        let (prefix, last) = result.split_at(space + 1);
+        if let Some(ascii) = idn::to_ascii(last) {
+            let mut combined = prefix.to_vec();
+            combined.extend(ascii);
+            return combined;
+        }
+        return result;
+    }
+
+    idn::to_ascii(&result).unwrap_or(result)
+}
+
+/// Splits `host`, `host:port`, `[v6]:port` and bare IPv6 literals.
+pub fn split_server_port(input: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
+    let mut server;
+    let mut port = None;
+
+    if input.first() == Some(&b'[') {
+        if let Some(close) = input.iter().position(|&byte| byte == b']') {
+            server = input[1..close].to_vec();
+            if let Some(colon) = input[close..].iter().position(|&byte| byte == b':') {
+                let colon = close + colon;
+                if colon + 1 < input.len() {
+                    port = Some(input[colon + 1..].to_vec());
+                }
+            }
+        } else {
+            server = input.to_vec();
+        }
+    } else if let Some(first) = input.iter().position(|&byte| byte == b':') {
+        if input[first + 1..].contains(&b':') {
+            server = input.to_vec();
+        } else {
+            server = input[..first].to_vec();
+            if first + 1 < input.len() {
+                port = Some(input[first + 1..].to_vec());
+            }
+        }
+    } else {
+        server = input.to_vec();
+    }
+
+    server.make_ascii_lowercase();
+    (server, port)
+}

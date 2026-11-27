@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! IDN to ASCII conversion. `libidn2` is used when available so that the
+//! behaviour matches the Debian build; otherwise the pure-Rust `idna` crate
+//! provides the fallback.
+
+#[cfg(have_libidn2)]
+pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
+    use std::ffi::{CStr, CString};
+    use std::os::raw::{c_char, c_int, c_void};
+
+    extern "C" {
+        fn idn2_lookup_ul(
+            src: *const c_char,
+            lookupname: *mut *mut c_char,
+            flags: c_int,
+        ) -> c_int;
+        fn idn2_free(ptr: *mut c_void);
+    }
+
+    const IDN2_OK: c_int = 0;
+    const IDN2_NONTRANSITIONAL: c_int = 8;
+
+    let input = CString::new(domain).ok()?;
+    let mut output: *mut c_char = std::ptr::null_mut();
+    let result =
+        unsafe { idn2_lookup_ul(input.as_ptr(), &mut output, IDN2_NONTRANSITIONAL) };
+    if result != IDN2_OK || output.is_null() {
+        return None;
+    }
+    let bytes = unsafe { CStr::from_ptr(output) }.to_bytes().to_vec();
+    unsafe { idn2_free(output as *mut c_void) };
+    Some(bytes)
+}
+
+#[cfg(not(have_libidn2))]
+pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(domain).ok()?;
+    idna::domain_to_ascii(text).ok().map(String::into_bytes)
+}

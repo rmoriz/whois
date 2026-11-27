@@ -109,13 +109,20 @@ fn generate_catalogs(out_dir: &Path) {
 fn detect_system_libs() {
     for (cfg, package) in [("have_libidn2", "libidn2"), ("have_libxcrypt", "libxcrypt")] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");
-        let found = Command::new("pkg-config")
-            .args(["--exists", package])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if found {
-            println!("cargo:rustc-cfg={cfg}");
+        let output = Command::new("pkg-config")
+            .args(["--libs", package])
+            .output();
+        let Ok(output) = output else { continue };
+        if !output.status.success() {
+            continue;
+        }
+        println!("cargo:rustc-cfg={cfg}");
+        for token in String::from_utf8_lossy(&output.stdout).split_whitespace() {
+            if let Some(lib) = token.strip_prefix("-l") {
+                println!("cargo:rustc-link-lib={lib}");
+            } else if let Some(path) = token.strip_prefix("-L") {
+                println!("cargo:rustc-link-search=native={path}");
+            }
         }
     }
 }
