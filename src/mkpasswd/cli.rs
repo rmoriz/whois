@@ -360,7 +360,7 @@ fn display_help(error: i32) -> ! {
 
 fn display_version() -> ! {
     let text = format!(
-        "mkpasswd {}\n\nBased on mkpasswd from whois {} by Marco d'Itri.\nLicense GPL-2.0-or-later.\nCopyright (C) Roland Moriz\nhttps://github.com/rmoriz/whois\n",
+        "mkpasswd {}\n\nCopyright (C) 2026 Roland Moriz\nBased on mkpasswd from whois {} by Marco d'Itri.\nLicense GPL-2.0-or-later.\nhttps://github.com/rmoriz/whois\n",
         env!("CARGO_PKG_VERSION"),
         crate::BASE_VERSION
     );

@@ -95,6 +95,6 @@ fn version_names_project_upstream_and_license() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "mkpasswd 0.1.0\n\nBased on mkpasswd from whois 5.6.6 by Marco d'Itri.\nLicense GPL-2.0-or-later.\nCopyright (C) Roland Moriz\nhttps://github.com/rmoriz/whois\n"
+        "mkpasswd 0.1.0\n\nCopyright (C) 2026 Roland Moriz\nBased on mkpasswd from whois 5.6.6 by Marco d'Itri.\nLicense GPL-2.0-or-later.\nhttps://github.com/rmoriz/whois\n"
     );
 }

@@ -355,7 +355,7 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
         2 => cli.verbose = true,
         1 => {
             let rendered = format!(
-                "whois {}\n\nBased on whois {} by Marco d'Itri.\nLicense GPL-2.0-or-later.\nCopyright (C) Roland Moriz\nhttps://github.com/rmoriz/whois\n",
+                "whois {}\n\nCopyright (C) 2026 Roland Moriz\nBased on whois {} by Marco d'Itri.\nLicense GPL-2.0-or-later.\nhttps://github.com/rmoriz/whois\n",
                 env!("CARGO_PKG_VERSION"),
                 crate::BASE_VERSION
             );
