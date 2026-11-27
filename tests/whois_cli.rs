@@ -119,6 +119,14 @@ fn non_utf8_query_survives_verbose() {
 }
 
 #[test]
+fn sends_the_project_client_tag_to_ripe_servers() {
+    let cli = parse_from(os(&["whois", "AS3333"]));
+    assert_eq!(cli.client_tag, b"rmoriz/0.1.0".to_vec());
+    let cli = parse_from(os(&["whois", "-V", "custom/1.2", "AS3333"]));
+    assert_eq!(cli.client_tag, b"custom/1.2".to_vec());
+}
+
+#[test]
 fn version_names_project_upstream_and_license() {
     use std::process::Command;
     let output = Command::new(env!("CARGO_BIN_EXE_whois"))

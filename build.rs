@@ -41,7 +41,10 @@ fn generate_version(out_dir: &Path) {
         out_dir.join("version.rs"),
         format!(
             "pub const BASE_VERSION: &str = {version:?};\npub const IDSTRING: &str = {:?};\n",
-            format!("Md{version}")
+            format!(
+                "rmoriz/{}",
+                env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION")
+            )
         ),
     )
     .expect("write version.rs");

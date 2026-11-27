@@ -71,6 +71,14 @@ sind überschreibbar.
 - `src/mkpasswd/` — Methoden, Salt-Bau, CLI
 - `tests/fidelity.rs` — Golden-Harness
 
+## Client-Identifikation
+
+- WHOIS sendet an RIPE-artige Server `-V rmoriz/0.1.0` (überschreibbar mit
+  `-V TAG`). RIPE wertet eine Kennung ohne Komma nur als Client-Info; ein
+  Komma würde Proxy-Accounting auslösen und ist hier bewusst nicht enthalten.
+- RDAP sendet `Accept: application/rdap+json` und
+  `User-Agent: whois-rmoriz/0.1.0 (+https://github.com/rmoriz/whois)`.
+
 ## Status
 
 Port von whois 5.6.6. RDAP ist als zusätzlicher Modus verfügbar
