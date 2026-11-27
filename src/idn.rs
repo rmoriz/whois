@@ -10,15 +10,25 @@ pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
 
     extern "C" {
         fn idn2_lookup_ul(src: *const c_char, lookupname: *mut *mut c_char, flags: c_int) -> c_int;
+        fn idn2_lookup_u8(src: *const u8, lookupname: *mut *mut c_char, flags: c_int) -> c_int;
         fn idn2_free(ptr: *mut c_void);
     }
 
     const IDN2_OK: c_int = 0;
     const IDN2_NONTRANSITIONAL: c_int = 8;
-
-    let input = CString::new(domain).ok()?;
     let mut output: *mut c_char = std::ptr::null_mut();
-    let result = unsafe { idn2_lookup_ul(input.as_ptr(), &mut output, IDN2_NONTRANSITIONAL) };
+    // Valid UTF-8 is converted independently of the process locale. Under
+    // LANG=C, idn2_lookup_ul treats the bytes as ASCII and fails, which would
+    // leave "münchen.de" unchanged and make DENIC reject the query.
+    // Both libidn2 entry points expect a NUL-terminated string.
+    let input = CString::new(domain).ok()?;
+    let result = unsafe {
+        if std::str::from_utf8(domain).is_ok() {
+            idn2_lookup_u8(input.as_ptr().cast(), &mut output, IDN2_NONTRANSITIONAL)
+        } else {
+            idn2_lookup_ul(input.as_ptr(), &mut output, IDN2_NONTRANSITIONAL)
+        }
+    };
     if result != IDN2_OK || output.is_null() {
         return None;
     }

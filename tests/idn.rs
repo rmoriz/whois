@@ -158,3 +158,35 @@ fn invalid_idn_is_preserved() {
         );
     }
 }
+
+#[test]
+fn idn_works_in_c_locale() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::process::Command;
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0u8; 64];
+        let _ = socket.read(&mut request).unwrap();
+        socket.write_all(b"Name: X\r\n").unwrap();
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_whois"))
+        .args(["-h", "127.0.0.1", "-p", &port, "--verbose"])
+        .arg("münchen.de")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("LANG", "C")
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Query string: \"xn--mnchen-3ya.de\""),
+        "IDN must be converted even under LANG=C, got: {stdout}"
+    );
+}
