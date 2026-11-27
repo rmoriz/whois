@@ -70,11 +70,15 @@ whois --whois example.de         # WHOIS erzwingen (auch wenn Default RDAP wäre
 
 ### Per-TLD-Default
 
-`--rdap` nutzt zuerst `data/rdap_defaults`, danach den eingebetteten
-IANA-Bootstrap-Snapshot `data/rdap_bootstrap.tsv`. Der Snapshot wird mit
-`scripts/update-rdap-bootstrap.sh` aktualisiert. TLDs, die dort (noch) fehlen —
-aktuell z. B. `.de`, obwohl DENIC RDAP betreibt — brauchen `-h` oder einen
-Eintrag in der Default-Tabelle.
+RDAP ist der Default, sobald ein Server bekannt ist: Zuerst wird
+`data/rdap_defaults` geprüft, danach der eingebettete IANA-Bootstrap-Snapshot
+`data/rdap_bootstrap.tsv`. Der Snapshot wird mit
+`scripts/update-rdap-bootstrap.sh` aktualisiert. `--whois`, `-h`, `-p`, `-I`,
+RIPE-Flags und `whois.conf` erzwingen weiterhin WHOIS.
+
+TLDs, die im Bootstrap fehlen — aktuell z. B. `.de`, obwohl DENIC RDAP
+betreibt — brauchen `-h` oder einen Eintrag in der Default-Tabelle, sonst
+bleiben sie bei WHOIS.
 
 `data/rdap_defaults` ist eine opt-in-Tabelle `tld<TAB>base-url`, die beim Build
 zu einer Lookup-Tabelle kompiliert wird:
@@ -86,8 +90,8 @@ com	https://rdap.verisign.com/com/v1/
 
 Nach dem Eintragen und `cargo build` geht `whois example.de` automatisch über
 RDAP, sofern kein `-h`/`-p`/`-I`/RIPE-Flag/`whois.conf`-Treffer WHOIS erzwingt.
-Die Tabelle ist standardmäßig leer, damit der Port ohne Verhaltensänderung
-ausgeliefert wird. IDN-TLDs werden als `xn--…` eingetragen.
+Die Tabelle ist standardmäßig leer und dient als Override für TLDs, die der
+IANA-Bootstrap nicht kennt. IDN-TLDs werden als `xn--…` eingetragen.
 
 Aktuell werden nur **Domain**-Queries unterstützt. IP- und ASN-Queries nutzen
 weiterhin WHOIS; dafür bräuchte es die separaten Bootstrap-Registries

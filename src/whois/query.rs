@@ -261,7 +261,9 @@ fn select_rdap(
     {
         return None;
     }
-    rdap::lookup_base_in(defaults, query).map(|base| Some(base.to_string()))
+    rdap::lookup_base_in(defaults, query)
+        .or_else(|| rdap::lookup_base_in(bootstrap, query))
+        .map(|base| Some(base.to_string()))
 }
 
 /// `-p` applies to the first server; referrals only use their own port when
@@ -558,11 +560,6 @@ mod tests {
                 BOOTSTRAP
             ),
             Some(Some("https://rdap.example/com/".to_string()))
-        );
-        // Bootstrap-only entries do not change the default mode.
-        assert_eq!(
-            select_rdap(&cli(None), b"example.com", false, TABLE, BOOTSTRAP),
-            None
         );
         // Opt-in defaults win over the bootstrap.
         assert_eq!(
