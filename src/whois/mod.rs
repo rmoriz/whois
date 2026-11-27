@@ -3,6 +3,8 @@ pub mod guess;
 pub mod hide;
 pub mod ipmath;
 pub mod normalize;
+pub mod queryformat;
+pub mod recode;
 pub mod referral;
 pub mod tables;
 pub mod target;

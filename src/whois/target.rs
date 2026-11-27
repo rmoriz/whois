@@ -41,6 +41,13 @@ pub struct CharsetSpec {
     pub options: Option<&'static str>,
 }
 
+/// Default charset for "new" gTLDs without an explicit server entry.
+pub const UTF8_CHARSET: CharsetSpec = CharsetSpec {
+    name: "",
+    charset: "utf-8",
+    options: None,
+};
+
 pub fn tld_serv() -> &'static [(&'static str, ServerTarget)] {
     tables::TLD_SERV
 }
