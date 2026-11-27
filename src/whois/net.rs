@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Socket handling with the original connect timeout and signal behaviour.
+
+use std::ffi::{CStr, CString};
+use std::fmt;
+use std::io;
+use std::os::raw::c_int;
+use std::os::unix::io::RawFd;
+use std::sync::atomic::{AtomicI32, Ordering};
+
+static SOCKFD: AtomicI32 = AtomicI32::new(-1);
+
+#[derive(Debug)]
+pub struct NetError(String);
+
+impl fmt::Display for NetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+pub struct Connection {
+    fd: RawFd,
+}
+
+impl Connection {
+    pub fn open(host: &[u8], port: Option<&[u8]>) -> Result<Self, NetError> {
+        unsafe {
+            libc::alarm(60);
+        }
+
+        let node = CString::new(host)
+            .map_err(|_| NetError("getaddrinfo: host contains NUL".to_string()))?;
+        let service_bytes = port.unwrap_or(b"nicname");
+        let service = CString::new(service_bytes)
+            .map_err(|_| NetError("getaddrinfo: service contains NUL".to_string()))?;
+
+        let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+        hints.ai_family = libc::AF_UNSPEC;
+        hints.ai_socktype = libc::SOCK_STREAM;
+        #[cfg(target_os = "linux")]
+        let flags = libc::AI_ADDRCONFIG | 0x0040; // glibc AI_IDN
+        #[cfg(not(target_os = "linux"))]
+        let flags = libc::AI_ADDRCONFIG;
+        hints.ai_flags = flags;
+
+        let mut result: *mut libc::addrinfo = std::ptr::null_mut();
+        let rc = unsafe { libc::getaddrinfo(node.as_ptr(), service.as_ptr(), &hints, &mut result) };
+        if rc != 0 {
+            let host = String::from_utf8_lossy(host);
+            if rc == libc::EAI_SYSTEM {
+                let error = io::Error::last_os_error();
+                return Err(NetError(format!("getaddrinfo({host}): {error}")));
+            }
+            let message = unsafe { CStr::from_ptr(libc::gai_strerror(rc)) };
+            return Err(NetError(format!(
+                "getaddrinfo({host}): {}",
+                message.to_string_lossy()
+            )));
+        }
+
+        let mut current = result;
+        let mut connected: Option<RawFd> = None;
+        let mut last_error: Option<io::Error> = None;
+        while !current.is_null() {
+            let info = unsafe { &*current };
+            let timeout = if info.ai_next.is_null() { 0 } else { 10 };
+            let fd = unsafe {
+                libc::socket(info.ai_family, info.ai_socktype, info.ai_protocol)
+            };
+            if fd >= 0 {
+                match unsafe { connect_with_timeout(fd, info.ai_addr, info.ai_addrlen, timeout) } {
+                    Ok(()) => {
+                        connected = Some(fd);
+                        break;
+                    }
+                    Err(error) => {
+                        last_error = Some(error);
+                        unsafe {
+                            libc::close(fd);
+                        }
+                    }
+                }
+            }
+            current = info.ai_next;
+        }
+        unsafe {
+            libc::freeaddrinfo(result);
+        }
+
+        match connected {
+            Some(fd) => {
+                SOCKFD.store(fd, Ordering::SeqCst);
+                Ok(Self { fd })
+            }
+            None => {
+                let detail = last_error
+                    .map(|error| error.to_string())
+                    .unwrap_or_else(|| "no addresses".to_string());
+                Err(NetError(format!("connect: {detail}")))
+            }
+        }
+    }
+
+    pub fn write_all(&mut self, mut buf: &[u8]) -> io::Result<()> {
+        while !buf.is_empty() {
+            let written = unsafe {
+                libc::write(self.fd, buf.as_ptr().cast(), buf.len())
+            };
+            if written < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+            if written == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "write returned zero",
+                ));
+            }
+            buf = &buf[written as usize..];
+        }
+        Ok(())
+    }
+
+    /// Reads one `fgets(buf, 2000)`-equivalent chunk: at most 1999 bytes or up
+    /// to and including the next newline. Returns false at EOF.
+    pub fn read_line(&mut self, out: &mut Vec<u8>) -> io::Result<bool> {
+        out.clear();
+        let mut chunk = [0u8; 512];
+        loop {
+            if out.len() >= 1999 {
+                return Ok(true);
+            }
+            let want = (1999 - out.len()).min(chunk.len());
+            let read = unsafe {
+                libc::read(self.fd, chunk.as_mut_ptr().cast(), want)
+            };
+            if read < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+            if read == 0 {
+                return Ok(!out.is_empty());
+            }
+            let bytes = &chunk[..read as usize];
+            if let Some(newline) = bytes.iter().position(|&byte| byte == b'\n') {
+                out.extend_from_slice(&bytes[..=newline]);
+                return Ok(true);
+            }
+            out.extend_from_slice(bytes);
+        }
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        SOCKFD.store(-1, Ordering::SeqCst);
+        unsafe {
+            libc::close(self.fd);
+        }
+    }
+}
+
+unsafe fn connect_with_timeout(
+    fd: RawFd,
+    address: *const libc::sockaddr,
+    length: libc::socklen_t,
+    timeout: c_int,
+) -> io::Result<()> {
+    if timeout <= 0 {
+        if unsafe { libc::connect(fd, address, length) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        return Ok(());
+    }
+
+    let saved = unsafe { libc::fcntl(fd, libc::F_GETFL, 0) };
+    if saved < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, saved | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let rc = unsafe { libc::connect(fd, address, length) };
+    let connect_error = io::Error::last_os_error();
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, saved) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if rc == 0 || connect_error.raw_os_error() != Some(libc::EINPROGRESS) {
+        return if rc == 0 { Ok(()) } else { Err(connect_error) };
+    }
+
+    let mut write_set: libc::fd_set = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::FD_ZERO(&mut write_set);
+        libc::FD_SET(fd, &mut write_set);
+    }
+    let mut timeval = libc::timeval {
+        tv_sec: timeout as libc::time_t,
+        tv_usec: 0,
+    };
+
+    let mut selected;
+    loop {
+        selected = unsafe {
+            libc::select(
+                fd + 1,
+                std::ptr::null_mut(),
+                &mut write_set,
+                std::ptr::null_mut(),
+                &mut timeval,
+            )
+        };
+        if selected < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        break;
+    }
+
+    if selected == 0 {
+        return Err(io::Error::from_raw_os_error(libc::ETIMEDOUT));
+    }
+    if selected < 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let mut option: c_int = 0;
+    let mut option_len = std::mem::size_of::<c_int>() as libc::socklen_t;
+    if unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_ERROR,
+            (&mut option as *mut c_int).cast(),
+            &mut option_len,
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    if option != 0 {
+        return Err(io::Error::from_raw_os_error(option));
+    }
+    Ok(())
+}
+
+pub fn set_sockfd(fd: RawFd) {
+    SOCKFD.store(fd, Ordering::SeqCst);
+}
+
+pub fn start_alarm(seconds: u32) {
+    unsafe {
+        libc::alarm(seconds);
+    }
+}
+
+pub fn install_signal_handlers() {
+    unsafe {
+        libc::signal(libc::SIGTERM, on_signal as extern "C" fn(c_int) as usize);
+        libc::signal(libc::SIGINT, on_signal as extern "C" fn(c_int) as usize);
+        libc::signal(libc::SIGALRM, on_alarm as extern "C" fn(c_int) as usize);
+    }
+}
+
+extern "C" fn on_alarm(_: c_int) {
+    close_socket();
+    write_stderr(b"Timeout.\n");
+    unsafe { libc::_exit(2) };
+}
+
+extern "C" fn on_signal(signal: c_int) {
+    close_socket();
+    let mut buffer = [0u8; 64];
+    let prefix = b"Interrupted by signal ";
+    buffer[..prefix.len()].copy_from_slice(prefix);
+    let mut pos = prefix.len();
+    let mut value = signal.max(0) as u32;
+    let mut digits = [0u8; 10];
+    let mut count = 0;
+    if value == 0 {
+        digits[0] = b'0';
+        count = 1;
+    }
+    while value > 0 {
+        digits[count] = b'0' + (value % 10) as u8;
+        value /= 10;
+        count += 1;
+    }
+    for index in (0..count).rev() {
+        buffer[pos] = digits[index];
+        pos += 1;
+    }
+    buffer[pos..pos + 5].copy_from_slice(b"...\n\0");
+    write_stderr(&buffer[..pos + 4]);
+    unsafe { libc::_exit(2) };
+}
+
+fn close_socket() {
+    let fd = SOCKFD.swap(-1, Ordering::SeqCst);
+    if fd >= 0 {
+        unsafe {
+            libc::close(fd);
+        }
+    }
+}
+
+fn write_stderr(bytes: &[u8]) {
+    unsafe {
+        let _ = libc::write(2, bytes.as_ptr().cast(), bytes.len());
+    }
+}

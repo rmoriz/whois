@@ -2,6 +2,7 @@
 pub mod guess;
 pub mod hide;
 pub mod ipmath;
+pub mod net;
 pub mod normalize;
 pub mod queryformat;
 pub mod recode;
