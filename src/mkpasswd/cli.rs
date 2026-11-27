@@ -312,21 +312,10 @@ fn crypt_failed() -> ! {
 
 fn display_help(error: i32) -> ! {
     let chunks = [
-        "Usage: mkpasswd [OPTIONS]... [PASSWORD [SALT]]\n\
-Crypts the PASSWORD using crypt(3).\n\n",
-        "      -m, --method=TYPE     select method TYPE\n\
-      -5                    like --method=md5crypt\n\
-      -S, --salt=SALT       use the specified SALT\n",
-        "      -R, --rounds=NUMBER   use the specified NUMBER of rounds\n\
-      -P, --password-fd=NUM read the password from file descriptor NUM\n\
-                            instead of /dev/tty\n\
-      -s, --stdin           like --password-fd=0\n",
-        "      -h, --help            display this help and exit\n\
-      -V, --version         output version information and exit\n\n\
-If PASSWORD is missing then it is asked interactively.\n\
-If no SALT is specified, a random one is generated.\n\
-If TYPE is 'help', available methods are printed.\n\n\
-Report bugs to %s.\n",
+        "Usage: mkpasswd [OPTIONS]... [PASSWORD [SALT]]\nCrypts the PASSWORD using crypt(3).\n\n",
+        "      -m, --method=TYPE     select method TYPE\n      -5                    like --method=md5crypt\n      -S, --salt=SALT       use the specified SALT\n",
+        "      -R, --rounds=NUMBER   use the specified NUMBER of rounds\n      -P, --password-fd=NUM read the password from file descriptor NUM\n                            instead of /dev/tty\n      -s, --stdin           like --password-fd=0\n",
+        "      -h, --help            display this help and exit\n      -V, --version         output version information and exit\n\nIf PASSWORD is missing then it is asked interactively.\nIf no SALT is specified, a random one is generated.\nIf TYPE is 'help', available methods are printed.\n\nReport bugs to %s.\n",
     ];
     let mut text = String::new();
     for chunk in chunks {
