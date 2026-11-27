@@ -32,6 +32,7 @@ pub struct Cli {
     pub hide_discl: bool,
     pub client_tag: Vec<u8>,
     pub mode: Option<QueryMode>,
+    pub raw_json: bool,
 }
 
 static LONGOPTS: &[OptDef] = &[
@@ -240,6 +241,11 @@ static LONGOPTS: &[OptDef] = &[
         has_arg: HasArg::No,
         val: 21,
     },
+    OptDef {
+        name: "json",
+        has_arg: HasArg::No,
+        val: 22,
+    },
 ];
 
 pub fn parse_from(argv: Vec<OsString>) -> Cli {
@@ -257,6 +263,7 @@ pub fn parse_from(argv: Vec<OsString>) -> Cli {
         hide_discl: false,
         client_tag: crate::IDSTRING.as_bytes().to_vec(),
         mode: None,
+        raw_json: false,
     };
 
     for opt in options {
@@ -327,6 +334,7 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
     match code {
         20 => cli.mode = Some(QueryMode::Rdap),
         21 => cli.mode = Some(QueryMode::Whois),
+        22 => cli.raw_json = true,
         code if code == b'h' as i32 => {
             if let Some(arg) = &option.arg {
                 cli.server = Some(arg.as_bytes().to_vec());

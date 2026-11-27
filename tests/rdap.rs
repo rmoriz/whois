@@ -44,7 +44,7 @@ fn rdap_queries_domain_and_prints_json() {
     let (base, requests) = server(response);
 
     let output = bin()
-        .args(["--rdap", "-h", &base, "example.de"])
+        .args(["--rdap", "--json", "-h", &base, "example.de"])
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .output()
@@ -76,7 +76,7 @@ fn rdap_uses_punycode_for_idn_queries() {
     let (base, requests) = server(response);
 
     let output = bin()
-        .args(["--rdap", "-h", &base, "münchen.de"])
+        .args(["--rdap", "--json", "-h", &base, "münchen.de"])
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .output()
@@ -88,6 +88,76 @@ fn rdap_uses_punycode_for_idn_queries() {
         request.starts_with("GET /domain/xn--mnchen-3ya.de HTTP/1.1"),
         "unexpected request: {request}"
     );
+}
+
+#[test]
+fn rdap_json_is_rendered_like_whois() {
+    let body = br#"{
+        "objectClassName": "domain",
+        "ldhName": "EXAMPLE.COM",
+        "handle": "2336799_DOMAIN_COM-VRSN",
+        "status": ["clientDeleteProhibited", "clientTransferProhibited"],
+        "events": [
+            {"eventAction": "registration", "eventDate": "1995-08-14T04:00:00Z"},
+            {"eventAction": "last changed", "eventDate": "2024-08-14T07:01:39Z"},
+            {"eventAction": "expiration", "eventDate": "2025-08-13T04:00:00Z"}
+        ],
+        "nameservers": [
+            {"ldhName": "A.IANA-SERVERS.NET"},
+            {"ldhName": "B.IANA-SERVERS.NET"}
+        ],
+        "secureDNS": {"zoneSigned": true, "delegationSigned": true},
+        "entities": [{
+            "objectClassName": "entity",
+            "roles": ["registrar"],
+            "vcardArray": ["vcard", [
+                ["version", {}, "text", "4.0"],
+                ["fn", {}, "text", "Example Registrar, Inc."],
+                ["email", {}, "text", "abuse@example.test"]
+            ]]
+        }],
+        "notices": [{"title": "Terms of Use", "description": ["Use is subject to terms."]}]
+    }"#;
+    let response = [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body.to_vec(),
+    ]
+    .concat();
+    let (base, _requests) = server(response);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.com"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let expected = format!(
+        "% This response was interpolated from RDAP JSON, not retrieved from a WHOIS server.\n\
+% RDAP source: {base}/domain/example.com\n\
+\n\
+Domain Name: EXAMPLE.COM\n\
+Registry Domain ID: 2336799_DOMAIN_COM-VRSN\n\
+Registrar: Example Registrar, Inc.\n\
+Registrar Abuse Contact Email: abuse@example.test\n\
+Creation Date: 1995-08-14T04:00:00Z\n\
+Updated Date: 2024-08-14T07:01:39Z\n\
+Registry Expiry Date: 2025-08-13T04:00:00Z\n\
+Domain Status: clientDeleteProhibited\n\
+Domain Status: clientTransferProhibited\n\
+Name Server: A.IANA-SERVERS.NET\n\
+Name Server: B.IANA-SERVERS.NET\n\
+DNSSEC: signedDelegation\n\
+%\n\
+% Terms of Use\n\
+% Use is subject to terms.\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
 }
 
 #[test]

@@ -57,6 +57,7 @@ soll; dokumentiert sind sie hier.
 
 ```sh
 whois --rdap example.de          # RDAP erzwingen (Bootstrap/Default-Tabelle)
+whois --rdap --json example.de   # Roh-JSON statt der whois-artigen Ausgabe
 whois --rdap -h https://rdap.denic.de/ example.de
 whois --whois example.de         # WHOIS erzwingen (auch wenn Default RDAP wäre)
 ```
@@ -64,8 +65,10 @@ whois --whois example.de         # WHOIS erzwingen (auch wenn Default RDAP wäre
 - `-h` liefert im RDAP-Modus die Base-URL (Schema optional, Default `https`).
 - `-p`, `-I`, RIPE-Flags und `whois.conf` erzwingen WHOIS, außer `--rdap`
   steht explizit davor.
-- Ausgabe ist der unveränderte JSON-Body der Registry; HTTP-Fehler gehen mit
-  Status 1 auf stderr, Netzwerk-/TLS-Fehler mit Status 2.
+- Standardausgabe ist eine WHOIS-artige `Key: value`-Darstellung aus dem
+  RDAP-JSON, eingeleitet durch einen `%`-Hinweis, dass sie interpoliert wurde.
+  `--json` liefert stattdessen den unveränderten JSON-Body (für Skripte).
+  HTTP-Fehler gehen mit Status 1 auf stderr, Netzwerk-/TLS-Fehler mit Status 2.
 - Es gibt keinen automatischen Fallback auf WHOIS.
 
 ### Per-TLD-Default

@@ -33,8 +33,8 @@ pub fn lookup_in<'a>(table: &'a [(&'a str, &'a str)], query: &[u8]) -> Option<&'
         .map(|(_, base)| *base)
 }
 
-/// Queries `{base}/domain/{domain}` and writes the raw JSON response.
-pub fn run(base: &str, domain: &[u8], verbose: bool) -> i32 {
+/// Queries `{base}/domain/{domain}` and writes a WHOIS-like rendering.
+pub fn run(base: &str, domain: &[u8], verbose: bool, raw_json: bool) -> i32 {
     if domain.is_empty() || domain.contains(&b' ') {
         eprintln!("rdap: the query must be a single domain name");
         return 1;
@@ -56,7 +56,7 @@ pub fn run(base: &str, domain: &[u8], verbose: bool) -> i32 {
         .with_max_redirects(5)
         .send()
     {
-        Ok(response) => emit(response),
+        Ok(response) => emit(response, &url, raw_json),
         Err(error) => {
             eprintln!("rdap: {error}");
             2
@@ -73,7 +73,7 @@ fn with_scheme(base: &str) -> String {
     }
 }
 
-fn emit(response: minreq::Response) -> i32 {
+fn emit(response: minreq::Response, source: &str, raw_json: bool) -> i32 {
     let status = response.status_code;
     let body = response.into_bytes();
     if !(200..300).contains(&status) {
@@ -81,8 +81,206 @@ fn emit(response: minreq::Response) -> i32 {
         write_stderr(&body);
         return 1;
     }
-    write_stdout(&body);
+    if raw_json {
+        write_stdout(&body);
+        return 0;
+    }
+    match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(value) => write_stdout(render(&value, source).as_bytes()),
+        Err(error) => {
+            eprintln!("rdap: cannot interpolate response: {error}");
+            write_stdout(&body);
+        }
+    }
     0
+}
+
+/// Renders an RDAP domain object in the familiar `Key: value` WHOIS style.
+pub fn render(value: &serde_json::Value, source: &str) -> String {
+    use serde_json::Value;
+
+    let mut out = String::new();
+    out.push_str(
+        "% This response was interpolated from RDAP JSON, not retrieved from a WHOIS server.\n",
+    );
+    out.push_str(&format!("% RDAP source: {source}\n\n"));
+
+    field(&mut out, "Domain Name", text(value, "ldhName"));
+    field(&mut out, "Unicode Name", text(value, "unicodeName"));
+    field(&mut out, "Registry Domain ID", text(value, "handle"));
+
+    if let Some(entities) = value.get("entities").and_then(Value::as_array) {
+        for entity in entities {
+            let roles = entity
+                .get("roles")
+                .and_then(Value::as_array)
+                .map(|roles| roles.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+                .unwrap_or_default();
+            if roles.contains(&"registrar") {
+                field(&mut out, "Registrar", vcard(entity, "fn"));
+                field(
+                    &mut out,
+                    "Registrar Abuse Contact Email",
+                    vcard(entity, "email"),
+                );
+                field(
+                    &mut out,
+                    "Registrar Abuse Contact Phone",
+                    vcard(entity, "tel").map(|tel| tel.trim_start_matches("tel:").to_string()),
+                );
+            }
+            if roles.contains(&"abuse") {
+                field(&mut out, "Abuse Contact Email", vcard(entity, "email"));
+                field(
+                    &mut out,
+                    "Abuse Contact Phone",
+                    vcard(entity, "tel").map(|tel| tel.trim_start_matches("tel:").to_string()),
+                );
+            }
+        }
+    }
+
+    let events = value
+        .get("events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for (action, label) in [
+        ("registration", "Creation Date"),
+        ("last changed", "Updated Date"),
+        ("expiration", "Registry Expiry Date"),
+        ("transfer", "Transfer Date"),
+    ] {
+        if let Some(date) = event_date(&events, action) {
+            field(&mut out, label, Some(date.to_string()));
+        }
+    }
+    for event in &events {
+        let action = event
+            .get("eventAction")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !matches!(
+            action,
+            "registration" | "last changed" | "expiration" | "transfer"
+        ) {
+            let label = format!(
+                "Event {}",
+                if action.is_empty() { "unknown" } else { action }
+            );
+            field(
+                &mut out,
+                &label,
+                event
+                    .get("eventDate")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            );
+        }
+    }
+
+    if let Some(statuses) = value.get("status").and_then(Value::as_array) {
+        for status in statuses.iter().filter_map(Value::as_str) {
+            field(&mut out, "Domain Status", Some(status.to_string()));
+        }
+    }
+
+    if let Some(nameservers) = value.get("nameservers").and_then(Value::as_array) {
+        for nameserver in nameservers {
+            if let Some(name) = nameserver.get("ldhName").and_then(Value::as_str) {
+                field(&mut out, "Name Server", Some(name.to_string()));
+            }
+        }
+    }
+
+    if let Some(dnssec) = value.get("secureDNS") {
+        let zone = dnssec
+            .get("zoneSigned")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let delegation = dnssec
+            .get("delegationSigned")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let state = if delegation {
+            "signedDelegation"
+        } else if zone {
+            "signed"
+        } else {
+            "unsigned"
+        };
+        field(&mut out, "DNSSEC", Some(state.to_string()));
+    }
+
+    for key in ["notices", "remarks"] {
+        if let Some(items) = value.get(key).and_then(Value::as_array) {
+            for item in items {
+                let title = item
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Notice");
+                out.push_str("%\n");
+                comment(&mut out, title);
+                if let Some(descriptions) = item.get("description").and_then(Value::as_array) {
+                    for description in descriptions.iter().filter_map(Value::as_str) {
+                        for line in description.lines() {
+                            comment(&mut out, line);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    out
+}
+
+fn text(value: &serde_json::Value, key: &str) -> Option<String> {
+    value
+        .get(key)
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+}
+
+fn field(out: &mut String, label: &str, value: Option<String>) {
+    if let Some(value) = value {
+        out.push_str(label);
+        out.push_str(": ");
+        out.push_str(&value);
+        out.push('\n');
+    }
+}
+
+fn comment(out: &mut String, line: &str) {
+    if line.is_empty() {
+        out.push_str("%\n");
+    } else {
+        out.push_str("% ");
+        out.push_str(line);
+        out.push('\n');
+    }
+}
+
+fn event_date<'a>(events: &'a [serde_json::Value], action: &str) -> Option<&'a str> {
+    events
+        .iter()
+        .find(|event| event.get("eventAction").and_then(|value| value.as_str()) == Some(action))
+        .and_then(|event| event.get("eventDate"))
+        .and_then(|value| value.as_str())
+}
+
+fn vcard(entity: &serde_json::Value, property: &str) -> Option<String> {
+    let entries = entity.get("vcardArray")?.as_array()?.get(1)?.as_array()?;
+    for entry in entries {
+        let parts = entry.as_array()?;
+        if parts.first().and_then(|value| value.as_str()) == Some(property) {
+            return parts
+                .get(3)
+                .and_then(|value| value.as_str())
+                .map(str::to_string);
+        }
+    }
+    None
 }
 
 fn write_stdout(body: &[u8]) {
