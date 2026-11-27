@@ -103,40 +103,31 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
     out.push_str(
         "% This response was interpolated from RDAP JSON, not retrieved from a WHOIS server.\n",
     );
-    out.push_str(&format!("% RDAP source: {source}\n\n"));
+    out.push_str(&format!("% RDAP source: {source}\n"));
+    if let Some(class) = text(value, "objectClassName") {
+        out.push_str(&format!("% RDAP object: {class}\n"));
+    }
+    if let Some(conformance) = value.get("rdapConformance").and_then(Value::as_array) {
+        let names: Vec<&str> = conformance.iter().filter_map(Value::as_str).collect();
+        if !names.is_empty() {
+            out.push_str(&format!("% RDAP conformance: {}\n", names.join(", ")));
+        }
+    }
+    out.push('\n');
 
-    field(&mut out, "Domain Name", text(value, "ldhName"));
-    field(&mut out, "Unicode Name", text(value, "unicodeName"));
+    let ldh_name = text(value, "ldhName");
+    let unicode_name = text(value, "unicodeName");
+    field(&mut out, "Domain Name", ldh_name.clone());
+    if unicode_name != ldh_name {
+        field(&mut out, "Unicode Name", unicode_name);
+    }
     field(&mut out, "Registry Domain ID", text(value, "handle"));
+    field(&mut out, "WHOIS Server", text(value, "port43"));
+    render_public_ids(&mut out, value, "Domain");
 
     if let Some(entities) = value.get("entities").and_then(Value::as_array) {
         for entity in entities {
-            let roles = entity
-                .get("roles")
-                .and_then(Value::as_array)
-                .map(|roles| roles.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-                .unwrap_or_default();
-            if roles.contains(&"registrar") {
-                field(&mut out, "Registrar", vcard(entity, "fn"));
-                field(
-                    &mut out,
-                    "Registrar Abuse Contact Email",
-                    vcard(entity, "email"),
-                );
-                field(
-                    &mut out,
-                    "Registrar Abuse Contact Phone",
-                    vcard(entity, "tel").map(|tel| tel.trim_start_matches("tel:").to_string()),
-                );
-            }
-            if roles.contains(&"abuse") {
-                field(&mut out, "Abuse Contact Email", vcard(entity, "email"));
-                field(
-                    &mut out,
-                    "Abuse Contact Phone",
-                    vcard(entity, "tel").map(|tel| tel.trim_start_matches("tel:").to_string()),
-                );
-            }
+            render_entity(&mut out, entity, None);
         }
     }
 
@@ -150,6 +141,7 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
         ("last changed", "Updated Date"),
         ("expiration", "Registry Expiry Date"),
         ("transfer", "Transfer Date"),
+        ("last update of RDAP database", "RDAP Last Update"),
     ] {
         if let Some(date) = event_date(&events, action) {
             field(&mut out, label, Some(date.to_string()));
@@ -162,7 +154,11 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
             .unwrap_or("");
         if !matches!(
             action,
-            "registration" | "last changed" | "expiration" | "transfer"
+            "registration"
+                | "last changed"
+                | "expiration"
+                | "transfer"
+                | "last update of RDAP database"
         ) {
             let label = format!(
                 "Event {}",
@@ -185,10 +181,55 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
         }
     }
 
+    if let Some(variants) = value.get("variants").and_then(Value::as_array) {
+        for variant in variants {
+            let Some(name) = variant.get("ldhName").and_then(Value::as_str) else {
+                continue;
+            };
+            let relations = variant
+                .get("relation")
+                .and_then(Value::as_array)
+                .map(|relations| {
+                    relations
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .unwrap_or_default();
+            field(
+                &mut out,
+                "IDN Variant",
+                Some(if relations.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{name} ({relations})")
+                }),
+            );
+        }
+    }
+
     if let Some(nameservers) = value.get("nameservers").and_then(Value::as_array) {
         for nameserver in nameservers {
             if let Some(name) = nameserver.get("ldhName").and_then(Value::as_str) {
                 field(&mut out, "Name Server", Some(name.to_string()));
+            }
+            if let Some(handle) = nameserver.get("handle").and_then(Value::as_str) {
+                field(&mut out, "Name Server Handle", Some(handle.to_string()));
+            }
+            if let Some(statuses) = nameserver.get("status").and_then(Value::as_array) {
+                for status in statuses.iter().filter_map(Value::as_str) {
+                    field(&mut out, "Name Server Status", Some(status.to_string()));
+                }
+            }
+            if let Some(addresses) = nameserver.get("ipAddresses").and_then(Value::as_object) {
+                for key in ["v4", "v6"] {
+                    if let Some(list) = addresses.get(key).and_then(Value::as_array) {
+                        for address in list.iter().filter_map(Value::as_str) {
+                            field(&mut out, "Name Server IP", Some(address.to_string()));
+                        }
+                    }
+                }
             }
         }
     }
@@ -210,6 +251,61 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
             "unsigned"
         };
         field(&mut out, "DNSSEC", Some(state.to_string()));
+
+        if let Some(ds_data) = dnssec.get("dsData").and_then(Value::as_array) {
+            for ds in ds_data {
+                let key_tag = ds.get("keyTag").and_then(Value::as_u64);
+                let algorithm = ds.get("algorithm").and_then(Value::as_u64);
+                let digest_type = ds.get("digestType").and_then(Value::as_u64);
+                let digest = ds.get("digest").and_then(Value::as_str);
+                if let (Some(key_tag), Some(algorithm), Some(digest_type), Some(digest)) =
+                    (key_tag, algorithm, digest_type, digest)
+                {
+                    field(
+                        &mut out,
+                        "DS Data",
+                        Some(format!("{key_tag} {algorithm} {digest_type} {digest}")),
+                    );
+                }
+            }
+        }
+        if let Some(key_data) = dnssec.get("keyData").and_then(Value::as_array) {
+            for key in key_data {
+                let flags = key.get("flags").and_then(Value::as_u64);
+                let protocol = key.get("protocol").and_then(Value::as_u64);
+                let algorithm = key.get("algorithm").and_then(Value::as_u64);
+                let public_key = key.get("publicKey").and_then(Value::as_str);
+                if let (Some(flags), Some(protocol), Some(algorithm), Some(public_key)) =
+                    (flags, protocol, algorithm, public_key)
+                {
+                    field(
+                        &mut out,
+                        "DNSKEY Data",
+                        Some(format!("{flags} {protocol} {algorithm} {public_key}")),
+                    );
+                }
+            }
+        }
+    }
+
+    if let Some(links) = value.get("links").and_then(Value::as_array) {
+        for link in links {
+            let href = link.get("href").and_then(Value::as_str).unwrap_or("");
+            let rel = link.get("rel").and_then(Value::as_str).unwrap_or("related");
+            field(&mut out, "RDAP Link", Some(format!("{rel} {href}")));
+        }
+    }
+
+    if let Some(redacted) = value.get("redacted").and_then(Value::as_array) {
+        for item in redacted {
+            comment(&mut out, &format!("Redacted: {}", redacted_name(item)));
+            if let Some(reason) = item.get("reason").and_then(Value::as_str) {
+                comment(&mut out, reason);
+            }
+            if let Some(path) = item.get("prePath").and_then(Value::as_str) {
+                comment(&mut out, &format!("Redaction path: {path}"));
+            }
+        }
     }
 
     for key in ["notices", "remarks"] {
@@ -228,11 +324,220 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
                         }
                     }
                 }
+                if let Some(links) = item.get("links").and_then(Value::as_array) {
+                    for link in links {
+                        let href = link.get("href").and_then(Value::as_str).unwrap_or("");
+                        comment(&mut out, href);
+                    }
+                }
             }
         }
     }
 
     out
+}
+
+fn render_entity(out: &mut String, entity: &serde_json::Value, inherited: Option<&str>) {
+    let roles = entity
+        .get("roles")
+        .and_then(serde_json::Value::as_array)
+        .map(|roles| {
+            roles
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let is_registrar = roles.contains(&"registrar");
+    let is_abuse = roles.contains(&"abuse");
+    let label = if is_registrar {
+        "Registrar".to_string()
+    } else if is_abuse {
+        match inherited {
+            Some("Registrar") => "Registrar Abuse Contact".to_string(),
+            _ => "Abuse Contact".to_string(),
+        }
+    } else if roles.contains(&"registrant") {
+        "Registrant".to_string()
+    } else if roles.contains(&"administrative") {
+        "Admin".to_string()
+    } else if roles.contains(&"technical") {
+        "Tech".to_string()
+    } else if roles.contains(&"billing") {
+        "Billing".to_string()
+    } else {
+        "Entity".to_string()
+    };
+
+    if is_registrar {
+        field(out, "Registrar", vcard(entity, "fn"));
+        field(
+            out,
+            "Registrar Handle",
+            entity
+                .get("handle")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string),
+        );
+        render_public_ids(out, entity, "Registrar");
+        for email in vcard_values(entity, "email") {
+            field(out, "Registrar Email", Some(email));
+        }
+        if let Some(address) = vcard_joined(entity, "adr") {
+            field(out, "Registrar Address", Some(address));
+        }
+        for phone in vcard_values(entity, "tel") {
+            field(
+                out,
+                "Registrar Phone",
+                Some(phone.trim_start_matches("tel:").to_string()),
+            );
+        }
+        if let Some(statuses) = entity.get("status").and_then(serde_json::Value::as_array) {
+            for status in statuses.iter().filter_map(serde_json::Value::as_str) {
+                field(out, "Registrar Status", Some(status.to_string()));
+            }
+        }
+    } else if is_abuse {
+        for email in vcard_values(entity, "email") {
+            field(out, &format!("{label} Email"), Some(email));
+        }
+        for phone in vcard_values(entity, "tel") {
+            field(
+                out,
+                &format!("{label} Phone"),
+                Some(phone.trim_start_matches("tel:").to_string()),
+            );
+        }
+    } else {
+        field(out, &format!("{label} Name"), vcard(entity, "fn"));
+        field(out, &format!("{label} Organization"), vcard(entity, "org"));
+        for email in vcard_values(entity, "email") {
+            field(out, &format!("{label} Email"), Some(email));
+        }
+        for phone in vcard_values(entity, "tel") {
+            field(
+                out,
+                &format!("{label} Phone"),
+                Some(phone.trim_start_matches("tel:").to_string()),
+            );
+        }
+        if let Some(address) = vcard_joined(entity, "adr") {
+            field(out, &format!("{label} Address"), Some(address));
+        }
+        for url in vcard_values(entity, "url") {
+            field(out, &format!("{label} URL"), Some(url));
+        }
+    }
+
+    if let Some(remarks) = entity.get("remarks").and_then(serde_json::Value::as_array) {
+        for remark in remarks {
+            let title = remark
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("Remark");
+            comment(out, &format!("{label}: {title}"));
+            if let Some(descriptions) = remark
+                .get("description")
+                .and_then(serde_json::Value::as_array)
+            {
+                for description in descriptions.iter().filter_map(serde_json::Value::as_str) {
+                    for line in description.lines() {
+                        comment(out, line);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(children) = entity.get("entities").and_then(serde_json::Value::as_array) {
+        let context = if is_registrar {
+            Some("Registrar")
+        } else {
+            inherited
+        };
+        for child in children {
+            render_entity(out, child, context);
+        }
+    }
+}
+
+fn render_public_ids(out: &mut String, value: &serde_json::Value, prefix: &str) {
+    let Some(ids) = value.get("publicIds").and_then(serde_json::Value::as_array) else {
+        return;
+    };
+    for id in ids {
+        let kind = id
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("Public ID");
+        let identifier = id
+            .get("identifier")
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| {
+                id.get("identifier")
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|_| "")
+            })
+            .unwrap_or("");
+        let identifier = if identifier.is_empty() {
+            id.get("identifier")
+                .and_then(serde_json::Value::as_u64)
+                .map(|value| value.to_string())
+                .unwrap_or_default()
+        } else {
+            identifier.to_string()
+        };
+        if identifier.is_empty() {
+            continue;
+        }
+        let label = if kind == "IANA Registrar ID" {
+            "IANA ID".to_string()
+        } else {
+            kind.to_string()
+        };
+        field(out, &format!("{prefix} {label}"), Some(identifier));
+    }
+}
+
+fn vcard_values(entity: &serde_json::Value, property: &str) -> Vec<String> {
+    let Some(entries) = entity
+        .get("vcardArray")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|array| array.get(1))
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Vec::new();
+    };
+    for entry in entries {
+        let Some(parts) = entry.as_array() else {
+            continue;
+        };
+        if parts.first().and_then(serde_json::Value::as_str) != Some(property) {
+            continue;
+        }
+        let Some(value) = parts.get(3) else {
+            continue;
+        };
+        let values = value_strings(value);
+        if !values.is_empty() {
+            return values;
+        }
+    }
+    Vec::new()
+}
+
+fn value_strings(value: &serde_json::Value) -> Vec<String> {
+    match value {
+        serde_json::Value::String(text) => vec![text.clone()],
+        serde_json::Value::Array(items) => items
+            .iter()
+            .flat_map(value_strings)
+            .filter(|item| !item.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn text(value: &serde_json::Value, key: &str) -> Option<String> {
@@ -270,17 +575,29 @@ fn event_date<'a>(events: &'a [serde_json::Value], action: &str) -> Option<&'a s
 }
 
 fn vcard(entity: &serde_json::Value, property: &str) -> Option<String> {
-    let entries = entity.get("vcardArray")?.as_array()?.get(1)?.as_array()?;
-    for entry in entries {
-        let parts = entry.as_array()?;
-        if parts.first().and_then(|value| value.as_str()) == Some(property) {
-            return parts
-                .get(3)
-                .and_then(|value| value.as_str())
-                .map(str::to_string);
-        }
+    vcard_values(entity, property).into_iter().next()
+}
+
+fn vcard_joined(entity: &serde_json::Value, property: &str) -> Option<String> {
+    let values = vcard_values(entity, property);
+    if values.is_empty() {
+        None
+    } else {
+        Some(values.join(", "))
     }
-    None
+}
+
+fn redacted_name(item: &serde_json::Value) -> String {
+    match item.get("name") {
+        Some(serde_json::Value::String(name)) => name.clone(),
+        Some(serde_json::Value::Object(object)) => object
+            .get("type")
+            .or_else(|| object.get("description"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("redacted field")
+            .to_string(),
+        _ => "redacted field".to_string(),
+    }
 }
 
 fn write_stdout(body: &[u8]) {

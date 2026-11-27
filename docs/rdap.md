@@ -67,6 +67,10 @@ whois --whois example.de         # WHOIS erzwingen (auch wenn Default RDAP wäre
   steht explizit davor.
 - Standardausgabe ist eine WHOIS-artige `Key: value`-Darstellung aus dem
   RDAP-JSON, eingeleitet durch einen `%`-Hinweis, dass sie interpoliert wurde.
+  Gemappt werden u. a. `ldhName`/`unicodeName`, `handle`, `port43`,
+  Registrar- und Abuse-Entities inkl. Adresse, `publicIds`, Events, Status,
+  Nameserver (inkl. Handle, Status, IPs), `secureDNS` mit DS-/DNSKEY-Daten,
+  `links`, IDN-Varianten, `redacted`-Einträge sowie Notices/Remarks.
   `--json` liefert stattdessen den unveränderten JSON-Body (für Skripte).
   HTTP-Fehler gehen mit Status 1 auf stderr, Netzwerk-/TLS-Fehler mit Status 2.
 - Es gibt keinen automatischen Fallback auf WHOIS.

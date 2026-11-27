@@ -140,11 +140,12 @@ fn rdap_json_is_rendered_like_whois() {
     let expected = format!(
         "% This response was interpolated from RDAP JSON, not retrieved from a WHOIS server.\n\
 % RDAP source: {base}/domain/example.com\n\
+% RDAP object: domain\n\
 \n\
 Domain Name: EXAMPLE.COM\n\
 Registry Domain ID: 2336799_DOMAIN_COM-VRSN\n\
 Registrar: Example Registrar, Inc.\n\
-Registrar Abuse Contact Email: abuse@example.test\n\
+Registrar Email: abuse@example.test\n\
 Creation Date: 1995-08-14T04:00:00Z\n\
 Updated Date: 2024-08-14T07:01:39Z\n\
 Registry Expiry Date: 2025-08-13T04:00:00Z\n\
@@ -161,8 +162,93 @@ DNSSEC: signedDelegation\n\
 }
 
 #[test]
+fn rdap_renders_extended_fields() {
+    let body = r#"{
+        "objectClassName": "domain",
+        "ldhName": "xn--mnchen-3ya.de",
+        "unicodeName": "münchen.de",
+        "handle": "D123",
+        "port43": "whois.example",
+        "publicIds": [{"type": "IANA Registrar ID", "identifier": "376"}],
+        "entities": [{
+            "roles": ["registrar"],
+            "handle": "376",
+            "publicIds": [{"type": "IANA Registrar ID", "identifier": "376"}],
+            "vcardArray": ["vcard", [
+                ["fn", {}, "text", "Example Registrar"],
+                ["adr", {}, "text", ["Main Street 1", "Berlin", "10115", "DE"]]
+            ]],
+            "entities": [{
+                "roles": ["abuse"],
+                "vcardArray": ["vcard", [
+                    ["email", {}, "text", "abuse@example.test"],
+                    ["tel", {}, "text", "tel:+49.30.123"]
+                ]]
+            }]
+        }],
+        "nameservers": [{
+            "ldhName": "ns1.example",
+            "handle": "NS1",
+            "status": ["associated"],
+            "ipAddresses": {"v4": ["192.0.2.1"], "v6": ["2001:db8::1"]}
+        }],
+        "secureDNS": {
+            "delegationSigned": true,
+            "dsData": [{"keyTag": 2371, "algorithm": 13, "digestType": 2, "digest": "ABCD"}]
+        },
+        "links": [{"rel": "self", "href": "https://rdap.example/domain/xn--mnchen-3ya.de"}],
+        "variants": [{"ldhName": "xn--mnchen-3ya.de", "relation": ["registered"]}],
+        "redacted": [{"name": {"type": "Registrant Contact"}, "prePath": "$.entities[0]"}]
+    }"#
+    .as_bytes();
+    let response = [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body.to_vec(),
+    ]
+    .concat();
+    let (base, _requests) = server(response);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "münchen.de"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    for expected in [
+        "Unicode Name: münchen.de",
+        "WHOIS Server: whois.example",
+        "Domain IANA ID: 376",
+        "Registrar IANA ID: 376",
+        "Registrar Address: Main Street 1, Berlin, 10115, DE",
+        "Registrar Abuse Contact Email: abuse@example.test",
+        "Registrar Abuse Contact Phone: +49.30.123",
+        "Name Server Handle: NS1",
+        "Name Server Status: associated",
+        "Name Server IP: 192.0.2.1",
+        "Name Server IP: 2001:db8::1",
+        "DS Data: 2371 13 2 ABCD",
+        "RDAP Link: self https://rdap.example/domain/xn--mnchen-3ya.de",
+        "IDN Variant: xn--mnchen-3ya.de (registered)",
+        "% Redacted: Registrant Contact",
+        "% Redaction path: $.entities[0]",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected:?} in:\n{stdout}"
+        );
+    }
+}
+
+#[test]
 fn rdap_http_error_is_reported() {
-    let body = br#"{"errorCode":404,"title":"Not Found"}"#;
+    let body = b"{\"errorCode\":404,\"title\":\"Not Found\"}";
     let response = [
         format!(
             "HTTP/1.1 404 Not Found\r\nContent-Type: application/rdap+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
