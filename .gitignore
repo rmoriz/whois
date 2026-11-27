@@ -1,4 +1,6 @@
-/target
-/reference
-/tests/tmp
+/target/
+/reference/
+/tests/tmp/
 *.mo
+.DS_Store
+.superpowers/
