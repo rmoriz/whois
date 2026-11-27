@@ -209,6 +209,9 @@ fn generate_tables(out_dir: &std::path::Path) {
         let Some((domain, rest)) = line.split_once(char::is_whitespace) else {
             panic!("tld_serv_list: cannot parse {line:?}");
         };
+        // The Perl generator captures the name *after* the leading dot, and
+        // in_domain() expects a dotless suffix.
+        let domain = domain.strip_prefix('.').unwrap_or(domain);
         writeln!(out, "    ({domain:?}, {}),", tld_expr(rest.trim())).unwrap();
     }
     out.push_str("];\n\n");
@@ -274,9 +277,16 @@ fn generate_tables(out_dir: &std::path::Path) {
     }
     out.push_str("];\n\n");
 
+    let gtlds = clean_lines("data/new_gtlds_list");
     out.push_str("pub static NEW_GTLDS: &[&str] = &[\n");
-    for line in clean_lines("data/new_gtlds_list") {
+    for line in &gtlds {
         writeln!(out, "    {line:?},").unwrap();
+    }
+    out.push_str("];\n\n");
+
+    out.push_str("pub static NEW_GTLD_HOSTS: &[(&str, &str)] = &[\n");
+    for line in &gtlds {
+        writeln!(out, "    ({line:?}, {:?}),", format!("whois.nic.{line}")).unwrap();
     }
     out.push_str("];\n\n");
 

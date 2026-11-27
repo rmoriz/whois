@@ -5,13 +5,13 @@ use whois::whois::target::*;
 fn tld_order_and_specials() {
     let t = tld_serv();
     assert_eq!(t.len(), 403);
-    assert_eq!(t[0].0, ".br.com");
+    assert_eq!(t[0].0, "br.com");
     assert!(matches!(
-        t.iter().find(|(d, _)| *d == ".com").unwrap().1,
+        t.iter().find(|(d, _)| *d == "com").unwrap().1,
         ServerTarget::Verisign(_)
     ));
     assert!(matches!(
-        t.iter().find(|(d, _)| *d == ".az").unwrap().1,
+        t.iter().find(|(d, _)| *d == "az").unwrap().1,
         ServerTarget::Web(_)
     ));
 }

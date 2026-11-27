@@ -61,6 +61,13 @@ pub fn new_gtlds() -> &'static [&'static str] {
     tables::NEW_GTLDS
 }
 
+pub fn new_gtld_host(tld: &str) -> Option<&'static str> {
+    tables::NEW_GTLD_HOSTS
+        .iter()
+        .find(|(name, _)| *name == tld)
+        .map(|(_, host)| *host)
+}
+
 pub fn nic_handles_pre() -> &'static [(&'static str, &'static str)] {
     tables::NIC_HANDLES_PRE
 }
