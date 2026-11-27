@@ -39,7 +39,9 @@ fn integer_prefix(mut s: &[u8], base: u32) -> u64 {
         if digit >= base {
             break;
         }
-        value = value.saturating_mul(base as u64).saturating_add(digit as u64);
+        value = value
+            .saturating_mul(base as u64)
+            .saturating_add(digit as u64);
     }
     if negative {
         value = 0u64.wrapping_sub(value);

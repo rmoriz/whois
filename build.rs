@@ -22,7 +22,8 @@ fn main() {
 }
 
 fn generate_version(out_dir: &Path) {
-    let changelog = fs::read_to_string("data/debian-changelog").expect("read data/debian-changelog");
+    let changelog =
+        fs::read_to_string("data/debian-changelog").expect("read data/debian-changelog");
     let first = changelog.lines().next().expect("empty changelog");
     let open = first.find('(').expect("changelog: missing '('") + 1;
     let close = first[open..].find(')').expect("changelog: missing ')'") + open;
@@ -219,7 +220,9 @@ fn generate_tables(out_dir: &std::path::Path) {
     out.push_str("pub static IPV4_ASSIGN: &[(u32, u32, ServerTarget)] = &[\n");
     for line in clean_lines("data/ip_del_recovered.h") {
         let Some(open) = line.find('{') else { continue };
-        let Some(close) = line.find('}') else { continue };
+        let Some(close) = line.find('}') else {
+            continue;
+        };
         let fields: Vec<&str> = line[open + 1..close].split(',').map(str::trim).collect();
         if fields.len() != 3 {
             continue;
@@ -253,10 +256,15 @@ fn generate_tables(out_dir: &std::path::Path) {
         let (network, server) = line.split_once(char::is_whitespace).unwrap();
         let (address, prefix) = network.split_once("::/").unwrap();
         let (high, low) = address.split_once(':').unwrap();
-        let net = (u32::from_str_radix(high, 16).unwrap() << 16)
-            + u32::from_str_radix(low, 16).unwrap();
+        let net =
+            (u32::from_str_radix(high, 16).unwrap() << 16) + u32::from_str_radix(low, 16).unwrap();
         let prefix = prefix.parse::<u8>().unwrap();
-        writeln!(out, "    ({net}, {prefix}, {}),", server_expr(server.trim())).unwrap();
+        writeln!(
+            out,
+            "    ({net}, {prefix}, {}),",
+            server_expr(server.trim())
+        )
+        .unwrap();
     }
     out.push_str("];\n\n");
 

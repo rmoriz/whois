@@ -34,54 +34,206 @@ pub struct Cli {
 }
 
 static LONGOPTS: &[OptDef] = &[
-    OptDef { name: "version", has_arg: HasArg::No, val: 1 },
-    OptDef { name: "verbose", has_arg: HasArg::No, val: 2 },
-    OptDef { name: "help", has_arg: HasArg::No, val: 3 },
-    OptDef { name: "no-recursion", has_arg: HasArg::No, val: 4 },
-    OptDef { name: "server", has_arg: HasArg::Required, val: b'h' as i32 },
-    OptDef { name: "host", has_arg: HasArg::Required, val: b'h' as i32 },
-    OptDef { name: "port", has_arg: HasArg::Required, val: b'p' as i32 },
-    OptDef { name: "exact", has_arg: HasArg::Required, val: b'x' as i32 },
-    OptDef { name: "all-more", has_arg: HasArg::Required, val: b'M' as i32 },
-    OptDef { name: "one-more", has_arg: HasArg::Required, val: b'm' as i32 },
-    OptDef { name: "all-less", has_arg: HasArg::Required, val: b'L' as i32 },
-    OptDef { name: "one-less", has_arg: HasArg::Required, val: b'l' as i32 },
-    OptDef { name: "reverse-domain", has_arg: HasArg::Required, val: b'd' as i32 },
-    OptDef { name: "irt", has_arg: HasArg::Required, val: b'c' as i32 },
-    OptDef { name: "abuse-contact", has_arg: HasArg::No, val: b'b' as i32 },
-    OptDef { name: "brief", has_arg: HasArg::No, val: b'F' as i32 },
-    OptDef { name: "primary-keys", has_arg: HasArg::No, val: b'K' as i32 },
-    OptDef { name: "persistent-connection", has_arg: HasArg::No, val: b'k' as i32 },
-    OptDef { name: "no-referenced", has_arg: HasArg::No, val: b'r' as i32 },
-    OptDef { name: "no-filtering", has_arg: HasArg::No, val: b'B' as i32 },
-    OptDef { name: "no-grouping", has_arg: HasArg::No, val: b'G' as i32 },
-    OptDef { name: "select-types", has_arg: HasArg::Required, val: b'T' as i32 },
-    OptDef { name: "all-sources", has_arg: HasArg::No, val: b'a' as i32 },
-    OptDef { name: "sources", has_arg: HasArg::Required, val: b's' as i32 },
-    OptDef { name: "types", has_arg: HasArg::No, val: 12 },
-    OptDef { name: "ripe-version", has_arg: HasArg::No, val: 12 },
-    OptDef { name: "list-sources", has_arg: HasArg::No, val: 12 },
-    OptDef { name: "template", has_arg: HasArg::Required, val: b't' as i32 },
-    OptDef { name: "ripe-verbose", has_arg: HasArg::Required, val: b'v' as i32 },
-    OptDef { name: "list-versions", has_arg: HasArg::No, val: 10 },
-    OptDef { name: "diff-versions", has_arg: HasArg::Required, val: 11 },
-    OptDef { name: "show-version", has_arg: HasArg::Required, val: 11 },
-    OptDef { name: "resource", has_arg: HasArg::No, val: 10 },
-    OptDef { name: "show-personal", has_arg: HasArg::No, val: 10 },
-    OptDef { name: "no-personal", has_arg: HasArg::No, val: 10 },
-    OptDef { name: "show-tag-info", has_arg: HasArg::No, val: 10 },
-    OptDef { name: "no-tag-info", has_arg: HasArg::No, val: 10 },
-    OptDef { name: "filter-tag-include", has_arg: HasArg::Required, val: 11 },
-    OptDef { name: "filter-tag-exclude", has_arg: HasArg::Required, val: 11 },
+    OptDef {
+        name: "version",
+        has_arg: HasArg::No,
+        val: 1,
+    },
+    OptDef {
+        name: "verbose",
+        has_arg: HasArg::No,
+        val: 2,
+    },
+    OptDef {
+        name: "help",
+        has_arg: HasArg::No,
+        val: 3,
+    },
+    OptDef {
+        name: "no-recursion",
+        has_arg: HasArg::No,
+        val: 4,
+    },
+    OptDef {
+        name: "server",
+        has_arg: HasArg::Required,
+        val: b'h' as i32,
+    },
+    OptDef {
+        name: "host",
+        has_arg: HasArg::Required,
+        val: b'h' as i32,
+    },
+    OptDef {
+        name: "port",
+        has_arg: HasArg::Required,
+        val: b'p' as i32,
+    },
+    OptDef {
+        name: "exact",
+        has_arg: HasArg::Required,
+        val: b'x' as i32,
+    },
+    OptDef {
+        name: "all-more",
+        has_arg: HasArg::Required,
+        val: b'M' as i32,
+    },
+    OptDef {
+        name: "one-more",
+        has_arg: HasArg::Required,
+        val: b'm' as i32,
+    },
+    OptDef {
+        name: "all-less",
+        has_arg: HasArg::Required,
+        val: b'L' as i32,
+    },
+    OptDef {
+        name: "one-less",
+        has_arg: HasArg::Required,
+        val: b'l' as i32,
+    },
+    OptDef {
+        name: "reverse-domain",
+        has_arg: HasArg::Required,
+        val: b'd' as i32,
+    },
+    OptDef {
+        name: "irt",
+        has_arg: HasArg::Required,
+        val: b'c' as i32,
+    },
+    OptDef {
+        name: "abuse-contact",
+        has_arg: HasArg::No,
+        val: b'b' as i32,
+    },
+    OptDef {
+        name: "brief",
+        has_arg: HasArg::No,
+        val: b'F' as i32,
+    },
+    OptDef {
+        name: "primary-keys",
+        has_arg: HasArg::No,
+        val: b'K' as i32,
+    },
+    OptDef {
+        name: "persistent-connection",
+        has_arg: HasArg::No,
+        val: b'k' as i32,
+    },
+    OptDef {
+        name: "no-referenced",
+        has_arg: HasArg::No,
+        val: b'r' as i32,
+    },
+    OptDef {
+        name: "no-filtering",
+        has_arg: HasArg::No,
+        val: b'B' as i32,
+    },
+    OptDef {
+        name: "no-grouping",
+        has_arg: HasArg::No,
+        val: b'G' as i32,
+    },
+    OptDef {
+        name: "select-types",
+        has_arg: HasArg::Required,
+        val: b'T' as i32,
+    },
+    OptDef {
+        name: "all-sources",
+        has_arg: HasArg::No,
+        val: b'a' as i32,
+    },
+    OptDef {
+        name: "sources",
+        has_arg: HasArg::Required,
+        val: b's' as i32,
+    },
+    OptDef {
+        name: "types",
+        has_arg: HasArg::No,
+        val: 12,
+    },
+    OptDef {
+        name: "ripe-version",
+        has_arg: HasArg::No,
+        val: 12,
+    },
+    OptDef {
+        name: "list-sources",
+        has_arg: HasArg::No,
+        val: 12,
+    },
+    OptDef {
+        name: "template",
+        has_arg: HasArg::Required,
+        val: b't' as i32,
+    },
+    OptDef {
+        name: "ripe-verbose",
+        has_arg: HasArg::Required,
+        val: b'v' as i32,
+    },
+    OptDef {
+        name: "list-versions",
+        has_arg: HasArg::No,
+        val: 10,
+    },
+    OptDef {
+        name: "diff-versions",
+        has_arg: HasArg::Required,
+        val: 11,
+    },
+    OptDef {
+        name: "show-version",
+        has_arg: HasArg::Required,
+        val: 11,
+    },
+    OptDef {
+        name: "resource",
+        has_arg: HasArg::No,
+        val: 10,
+    },
+    OptDef {
+        name: "show-personal",
+        has_arg: HasArg::No,
+        val: 10,
+    },
+    OptDef {
+        name: "no-personal",
+        has_arg: HasArg::No,
+        val: 10,
+    },
+    OptDef {
+        name: "show-tag-info",
+        has_arg: HasArg::No,
+        val: 10,
+    },
+    OptDef {
+        name: "no-tag-info",
+        has_arg: HasArg::No,
+        val: 10,
+    },
+    OptDef {
+        name: "filter-tag-include",
+        has_arg: HasArg::Required,
+        val: 11,
+    },
+    OptDef {
+        name: "filter-tag-exclude",
+        has_arg: HasArg::Required,
+        val: 11,
+    },
 ];
 
 pub fn parse_from(argv: Vec<OsString>) -> Cli {
     let argv = getopt::merge_args(std::env::var_os("WHOIS_OPTIONS").as_deref(), argv);
-    let (options, rest) = getopt::parse(
-        argv,
-        "abBcdFg:Gh:Hi:IKlLmMp:q:rRs:t:T:v:V:x",
-        LONGOPTS,
-    );
+    let (options, rest) = getopt::parse(argv, "abBcdFg:Gh:Hi:IKlLmMp:q:rRs:t:T:v:V:x", LONGOPTS);
 
     let mut cli = Cli {
         server: None,

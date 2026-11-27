@@ -66,11 +66,7 @@ pub struct ReferralScan<'a> {
 impl ReferralScan<'_> {
     pub fn feed(&mut self, line: &[u8]) {
         match self.kind {
-            Some(HandlerKind::Apnic) => apnic_feed(
-                &mut self.tracker.apnic,
-                line,
-                &mut self.found,
-            ),
+            Some(HandlerKind::Apnic) => apnic_feed(&mut self.tracker.apnic, line, &mut self.found),
             Some(HandlerKind::Arin) => arin_feed(line, &mut self.found),
             Some(HandlerKind::Iana) => iana_feed(line, &mut self.found),
             Some(HandlerKind::Verisign) => {

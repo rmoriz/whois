@@ -9,11 +9,7 @@ pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
     use std::os::raw::{c_char, c_int, c_void};
 
     extern "C" {
-        fn idn2_lookup_ul(
-            src: *const c_char,
-            lookupname: *mut *mut c_char,
-            flags: c_int,
-        ) -> c_int;
+        fn idn2_lookup_ul(src: *const c_char, lookupname: *mut *mut c_char, flags: c_int) -> c_int;
         fn idn2_free(ptr: *mut c_void);
     }
 
@@ -22,8 +18,7 @@ pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
 
     let input = CString::new(domain).ok()?;
     let mut output: *mut c_char = std::ptr::null_mut();
-    let result =
-        unsafe { idn2_lookup_ul(input.as_ptr(), &mut output, IDN2_NONTRANSITIONAL) };
+    let result = unsafe { idn2_lookup_ul(input.as_ptr(), &mut output, IDN2_NONTRANSITIONAL) };
     if result != IDN2_OK || output.is_null() {
         return None;
     }

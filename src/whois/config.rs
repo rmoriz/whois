@@ -48,10 +48,7 @@ pub fn match_query_in(path: &Path, query: &[u8]) -> Result<Option<Vec<u8>>, Stri
             _ => pending.len().min(511),
         };
         let mut line: Vec<u8> = pending.drain(..take).collect();
-        if let Some(stop) = line
-            .iter()
-            .position(|&byte| byte == b'\r' || byte == b'\n')
-        {
+        if let Some(stop) = line.iter().position(|&byte| byte == b'\r' || byte == b'\n') {
             line.truncate(stop);
         }
         let line = trim_start(&line);
@@ -89,11 +86,10 @@ fn trim_start(mut line: &[u8]) -> &[u8] {
 
 fn regex_matches(pattern: &[u8], query: &[u8]) -> Result<bool, String> {
     let pattern_text = String::from_utf8_lossy(pattern);
-    let pattern_c = CString::new(pattern).map_err(|_| {
-        format!("Invalid regular expression '{pattern_text}': contains NUL")
-    })?;
-    let query_c = CString::new(query)
-        .map_err(|_| "Cannot match a query containing NUL".to_string())?;
+    let pattern_c = CString::new(pattern)
+        .map_err(|_| format!("Invalid regular expression '{pattern_text}': contains NUL"))?;
+    let query_c =
+        CString::new(query).map_err(|_| "Cannot match a query containing NUL".to_string())?;
 
     let mut regex: libc::regex_t = unsafe { std::mem::zeroed() };
     let flags = libc::REG_EXTENDED | libc::REG_ICASE | libc::REG_NOSUB;
@@ -101,12 +97,7 @@ fn regex_matches(pattern: &[u8], query: &[u8]) -> Result<bool, String> {
     if compiled != 0 {
         let mut message = [0i8; 1024];
         unsafe {
-            libc::regerror(
-                compiled,
-                &regex,
-                message.as_mut_ptr(),
-                message.len(),
-            );
+            libc::regerror(compiled, &regex, message.as_mut_ptr(), message.len());
             libc::regfree(&mut regex);
         }
         let message = unsafe { CStr::from_ptr(message.as_ptr()) };

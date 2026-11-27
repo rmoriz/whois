@@ -49,9 +49,30 @@ static METHODS: &[CryptMethod] = &[
     method("auto", None, 0, 0, RoundsKind::None, None),
     method("des", Some(""), 2, 2, RoundsKind::None, None),
     method("md5", Some("$1$"), 8, 8, RoundsKind::None, None),
-    method("yescrypt", Some("$y$"), 0, 0, RoundsKind::Count, Some("Yescrypt")),
-    method("scrypt", Some("$7$"), 0, 0, RoundsKind::Count, Some("scrypt")),
-    method("bcrypt", Some("$2b$"), 22, 22, RoundsKind::Log2, Some("bcrypt")),
+    method(
+        "yescrypt",
+        Some("$y$"),
+        0,
+        0,
+        RoundsKind::Count,
+        Some("Yescrypt"),
+    ),
+    method(
+        "scrypt",
+        Some("$7$"),
+        0,
+        0,
+        RoundsKind::Count,
+        Some("scrypt"),
+    ),
+    method(
+        "bcrypt",
+        Some("$2b$"),
+        22,
+        22,
+        RoundsKind::Log2,
+        Some("bcrypt"),
+    ),
     method(
         "bcrypt_a",
         Some("$2a$"),
@@ -60,11 +81,32 @@ static METHODS: &[CryptMethod] = &[
         RoundsKind::Log2,
         Some("bcrypt (obsolete $2a$ version)"),
     ),
-    method("sha512crypt", Some("$6$"), 8, 16, RoundsKind::Count, Some("SHA-512")),
-    method("sha256crypt", Some("$5$"), 8, 16, RoundsKind::Count, Some("SHA-256")),
+    method(
+        "sha512crypt",
+        Some("$6$"),
+        8,
+        16,
+        RoundsKind::Count,
+        Some("SHA-512"),
+    ),
+    method(
+        "sha256crypt",
+        Some("$5$"),
+        8,
+        16,
+        RoundsKind::Count,
+        Some("SHA-256"),
+    ),
     method("sha-256", Some("$5$"), 8, 16, RoundsKind::Count, None),
     method("sha-512", Some("$6$"), 8, 16, RoundsKind::Count, None),
-    method("sunmd5", Some("$md5$"), 8, 8, RoundsKind::Count, Some("SunMD5")),
+    method(
+        "sunmd5",
+        Some("$md5$"),
+        8,
+        8,
+        RoundsKind::Count,
+        Some("SunMD5"),
+    ),
     method("md5crypt", Some("$1$"), 8, 8, RoundsKind::None, Some("MD5")),
     method(
         "bsdicrypt",
@@ -82,7 +124,14 @@ static METHODS: &[CryptMethod] = &[
         RoundsKind::None,
         Some("standard 56 bit DES-based crypt(3)"),
     ),
-    method("sm3crypt", Some("$sm3$"), 0, 0, RoundsKind::Count, Some("ShangMi 3")),
+    method(
+        "sm3crypt",
+        Some("$sm3$"),
+        0,
+        0,
+        RoundsKind::Count,
+        Some("ShangMi 3"),
+    ),
     method(
         "sm3_yescrypt",
         Some("$sm3y$"),
@@ -109,7 +158,14 @@ static METHODS: &[CryptMethod] = &[
     method("auto", Some("$6$"), 8, 16, RoundsKind::Count, None),
     method("des", Some(""), 2, 2, RoundsKind::None, None),
     method("md5", Some("$1$"), 8, 8, RoundsKind::None, None),
-    method("bcrypt", Some("$2b$"), 22, 22, RoundsKind::Log2, Some("bcrypt")),
+    method(
+        "bcrypt",
+        Some("$2b$"),
+        22,
+        22,
+        RoundsKind::Log2,
+        Some("bcrypt"),
+    ),
     method(
         "bcrypt_a",
         Some("$2a$"),
@@ -118,8 +174,22 @@ static METHODS: &[CryptMethod] = &[
         RoundsKind::Log2,
         Some("bcrypt (obsolete $2a$ version)"),
     ),
-    method("sha512crypt", Some("$6$"), 8, 16, RoundsKind::Count, Some("SHA-512")),
-    method("sha256crypt", Some("$5$"), 8, 16, RoundsKind::Count, Some("SHA-256")),
+    method(
+        "sha512crypt",
+        Some("$6$"),
+        8,
+        16,
+        RoundsKind::Count,
+        Some("SHA-512"),
+    ),
+    method(
+        "sha256crypt",
+        Some("$5$"),
+        8,
+        16,
+        RoundsKind::Count,
+        Some("SHA-256"),
+    ),
     method("sha-256", Some("$5$"), 8, 16, RoundsKind::Count, None),
     method("sha-512", Some("$6$"), 8, 16, RoundsKind::Count, None),
     method("md5crypt", Some("$1$"), 8, 8, RoundsKind::None, Some("MD5")),
@@ -175,12 +245,14 @@ pub fn build_salt(
             // The salt already contains the method prefix.
             return Ok(String::from_utf8_lossy(argument).into_owned());
         }
-        if prefix.is_some() && argument.contains(&b'$') {
-            let mut salt = String::new();
-            salt.push_str(prefix.unwrap());
-            salt.push_str(&rounds_str);
-            salt.push_str(&String::from_utf8_lossy(argument));
-            return Ok(salt);
+        if argument.contains(&b'$') {
+            if let Some(prefix) = prefix {
+                let mut salt = String::new();
+                salt.push_str(prefix);
+                salt.push_str(&rounds_str);
+                salt.push_str(&String::from_utf8_lossy(argument));
+                return Ok(salt);
+            }
         }
         if !argument.is_empty() {
             let length = argument.len() as u32;

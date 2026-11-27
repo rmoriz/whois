@@ -6,9 +6,7 @@ use crate::idn;
 /// Removes trailing dots/blanks and converts the last token to punycode.
 pub fn normalize_domain(domain: &[u8]) -> Vec<u8> {
     let mut result = domain.to_vec();
-    while result.len() > 1
-        && matches!(result.last(), Some(b'.') | Some(b' ') | Some(b'\t'))
-    {
+    while result.len() > 1 && matches!(result.last(), Some(b'.') | Some(b' ') | Some(b'\t')) {
         result.pop();
     }
 

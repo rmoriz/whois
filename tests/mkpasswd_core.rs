@@ -26,7 +26,13 @@ fn rounds_metadata() {
 #[test]
 fn salt_validation() {
     assert!(matches!(
-        build_salt(find(b"md5crypt").unwrap(), None, 0, Some(&b"short"[..]), None),
+        build_salt(
+            find(b"md5crypt").unwrap(),
+            None,
+            0,
+            Some(&b"short"[..]),
+            None
+        ),
         Err(SaltError::Length { actual: 5, .. })
     ));
     assert!(matches!(

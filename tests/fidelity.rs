@@ -5,8 +5,8 @@
 mod support;
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use support::FakeWhois;
@@ -40,7 +40,11 @@ fn compare(reference: &Path, candidate: &Path, args: &[OsString], lang: &str) {
         String::from_utf8_lossy(&expected.stderr),
         "stderr differs for {args:?}"
     );
-    assert_eq!(actual.status.code(), expected.status.code(), "status for {args:?}");
+    assert_eq!(
+        actual.status.code(),
+        expected.status.code(),
+        "status for {args:?}"
+    );
 }
 
 fn os(values: &[&str]) -> Vec<OsString> {
@@ -60,7 +64,12 @@ fn golden_help_version_and_cli_errors() {
         &["--bogus"][..],
         &["-Z"][..],
     ] {
-        compare(&reference, Path::new(env!("CARGO_BIN_EXE_whois")), &os(args), "C");
+        compare(
+            &reference,
+            Path::new(env!("CARGO_BIN_EXE_whois")),
+            &os(args),
+            "C",
+        );
     }
 }
 
@@ -105,7 +114,6 @@ fn golden_long_line_chunking() {
     let port = first.addr.port().to_string();
     let args = os(&["-h", "127.0.0.1", "-p", &port, "example.net"]);
     let expected = run(&reference, &args, "C");
-    drop(first);
 
     let second = FakeWhois::start(vec![response]);
     let port = second.addr.port().to_string();
@@ -126,8 +134,18 @@ fn golden_locales() {
         return;
     }
     for lang in ["de_DE.UTF-8", "fr_FR.UTF-8"] {
-        compare(&reference, Path::new(env!("CARGO_BIN_EXE_whois")), &os(&["--help"]), lang);
-        compare(&reference, Path::new(env!("CARGO_BIN_EXE_whois")), &os(&["--version"]), lang);
+        compare(
+            &reference,
+            Path::new(env!("CARGO_BIN_EXE_whois")),
+            &os(&["--help"]),
+            lang,
+        );
+        compare(
+            &reference,
+            Path::new(env!("CARGO_BIN_EXE_whois")),
+            &os(&["--version"]),
+            lang,
+        );
     }
 }
 
@@ -146,6 +164,11 @@ fn golden_mkpasswd_deterministic() {
         &["-m", "md5crypt", "-S", "abcdefgh", "secret"][..],
         &["-m", "sha512crypt", "-S", "abcdefgh", "secret"][..],
     ] {
-        compare(&reference, Path::new(env!("CARGO_BIN_EXE_mkpasswd")), &os(args), "C");
+        compare(
+            &reference,
+            Path::new(env!("CARGO_BIN_EXE_mkpasswd")),
+            &os(args),
+            "C",
+        );
     }
 }

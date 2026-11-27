@@ -41,7 +41,7 @@ impl Recoder {
     /// Converts `input`, copying invalid/incomplete sequences unchanged.
     pub fn recode(&mut self, input: &[u8]) -> Vec<u8> {
         let mut in_pos = 0usize;
-        let mut out_size = if input.len() + 1 <= 128 {
+        let mut out_size = if input.len() < 128 {
             256
         } else {
             input.len() + 1 + (input.len() >> 1)
@@ -55,8 +55,15 @@ impl Recoder {
             let mut out_ptr = output[used..].as_mut_ptr() as *mut c_char;
             let mut out_left = out_size - used - 1;
 
-            let result =
-                unsafe { iconv(self.handle, &mut in_ptr, &mut in_left, &mut out_ptr, &mut out_left) };
+            let result = unsafe {
+                iconv(
+                    self.handle,
+                    &mut in_ptr,
+                    &mut in_left,
+                    &mut out_ptr,
+                    &mut out_left,
+                )
+            };
             let consumed = (input.len() - in_pos) - in_left;
             in_pos += consumed;
             used = out_size - 1 - out_left;

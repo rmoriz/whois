@@ -26,19 +26,11 @@ pub struct PreparedQuery {
     pub warning: bool,
 }
 
-pub fn queryformat(
-    server: &[u8],
-    flags: &[u8],
-    query: &[u8],
-    client_tag: &str,
-) -> PreparedQuery {
+pub fn queryformat(server: &[u8], flags: &[u8], query: &[u8], client_tag: &str) -> PreparedQuery {
     let mut out = Vec::new();
     let mut is_ripe = false;
 
-    if RIPE_SERVERS
-        .iter()
-        .any(|ripe| server == ripe.as_bytes())
-    {
+    if RIPE_SERVERS.iter().any(|ripe| server == ripe.as_bytes()) {
         out.extend_from_slice(b"-V ");
         out.extend_from_slice(client_tag.as_bytes());
         out.push(b' ');
@@ -63,33 +55,26 @@ pub fn queryformat(
             out.extend_from_slice(options.as_bytes());
             out.push(b' ');
         }
-    } else if !query.contains(&b' ') {
-        if guess::is_new_gtld(query).is_some() {
-            charset = Some(target::UTF8_CHARSET);
-        }
+    } else if !query.contains(&b' ') && guess::is_new_gtld(query).is_some() {
+        charset = Some(target::UTF8_CHARSET);
     }
 
     let has_space = query.contains(&b' ');
 
-    if is_ripe {
-        // no extra flags
-    } else if has_space || !flags.is_empty() {
-        // no extra flags
-    } else if server == b"whois.denic.de" && text::in_domain(query, "de") {
-        out.extend_from_slice(b"-T dn ,ace ");
-    } else if (server == b"whois.punktum.dk" || server == b"whois.dk-hostmaster.dk")
-        && text::in_domain(query, "dk")
-    {
-        out.extend_from_slice(b"--show-handles ");
+    if !is_ripe && !has_space && flags.is_empty() {
+        if server == b"whois.denic.de" && text::in_domain(query, "de") {
+            out.extend_from_slice(b"-T dn ,ace ");
+        } else if (server == b"whois.punktum.dk" || server == b"whois.dk-hostmaster.dk")
+            && text::in_domain(query, "dk")
+        {
+            out.extend_from_slice(b"--show-handles ");
+        }
     }
 
     if !is_ripe && server == b"whois.nic.ad.jp" && text::is_asn(query, true, None) {
         out.extend_from_slice(b"AS ");
         out.extend_from_slice(&query[2..]);
-    } else if !is_ripe
-        && server == b"whois.arin.net"
-        && !query.contains(&b' ')
-    {
+    } else if !is_ripe && server == b"whois.arin.net" && !query.contains(&b' ') {
         if text::is_asn(query, false, None) {
             out.extend_from_slice(b"a ");
             out.extend_from_slice(&query[2..]);
@@ -107,9 +92,7 @@ pub fn queryformat(
         out.extend_from_slice(query);
     }
 
-    if !is_ripe
-        && (server == b"whois.nic.ad.jp" || server == b"whois.jprs.jp")
-        && japanese_locale()
+    if !is_ripe && (server == b"whois.nic.ad.jp" || server == b"whois.jprs.jp") && japanese_locale()
     {
         let end = out.len();
         if end < 2 || &out[end - 2..] != b"/e" {

@@ -45,7 +45,7 @@ impl DisclaimerFilter {
                 false
             }
             State::Hiding(index) => match HIDE_STRINGS[index].1 {
-                Some(end) if end.is_empty() => {
+                Some("") => {
                     if line.is_empty()
                         || line.first() == Some(&b'\n')
                         || line.first() == Some(&b'\r')

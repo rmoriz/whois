@@ -66,9 +66,7 @@ impl Connection {
         while !current.is_null() {
             let info = unsafe { &*current };
             let timeout = if info.ai_next.is_null() { 0 } else { 10 };
-            let fd = unsafe {
-                libc::socket(info.ai_family, info.ai_socktype, info.ai_protocol)
-            };
+            let fd = unsafe { libc::socket(info.ai_family, info.ai_socktype, info.ai_protocol) };
             if fd >= 0 {
                 match unsafe { connect_with_timeout(fd, info.ai_addr, info.ai_addrlen, timeout) } {
                     Ok(()) => {
@@ -92,7 +90,10 @@ impl Connection {
         match connected {
             Some(fd) => {
                 SOCKFD.store(fd, Ordering::SeqCst);
-                Ok(Self { fd, pending: Vec::new() })
+                Ok(Self {
+                    fd,
+                    pending: Vec::new(),
+                })
             }
             None => {
                 let detail = last_error
@@ -105,9 +106,7 @@ impl Connection {
 
     pub fn write_all(&mut self, mut buf: &[u8]) -> io::Result<()> {
         while !buf.is_empty() {
-            let written = unsafe {
-                libc::write(self.fd, buf.as_ptr().cast(), buf.len())
-            };
+            let written = unsafe { libc::write(self.fd, buf.as_ptr().cast(), buf.len()) };
             if written < 0 {
                 let error = io::Error::last_os_error();
                 if error.kind() == io::ErrorKind::Interrupted {

@@ -78,12 +78,7 @@ pub fn ngettext<'a>(singular: &'a str, plural: &'a str, n: u64) -> Cow<'a, str> 
 }
 
 /// Translates a singular/plural message for an explicit language.
-pub fn ngettext_for<'a>(
-    lang: &str,
-    singular: &'a str,
-    plural: &'a str,
-    n: u64,
-) -> Cow<'a, str> {
+pub fn ngettext_for<'a>(lang: &str, singular: &'a str, plural: &'a str, n: u64) -> Cow<'a, str> {
     let english = if n == 1 { singular } else { plural };
     if is_c_locale(lang) {
         return Cow::Borrowed(english);
@@ -375,7 +370,11 @@ fn parse_plural_forms(forms: &str, catalog: &mut Catalog) {
 
 fn plural_index(expr: &str, nplurals: u32, n: u64) -> usize {
     if expr.is_empty() {
-        return if n == 1 { 0 } else { 1.min(nplurals.saturating_sub(1) as usize) };
+        return if n == 1 {
+            0
+        } else {
+            1.min(nplurals.saturating_sub(1) as usize)
+        };
     }
     let mut parser = ExprParser {
         bytes: expr.as_bytes(),
@@ -384,7 +383,11 @@ fn plural_index(expr: &str, nplurals: u32, n: u64) -> usize {
     };
     let value = parser.ternary(n as i64);
     if parser.failed || value < 0 {
-        return if n == 1 { 0 } else { 1.min(nplurals.saturating_sub(1) as usize) };
+        return if n == 1 {
+            0
+        } else {
+            1.min(nplurals.saturating_sub(1) as usize)
+        };
     }
     (value as usize).min(nplurals.saturating_sub(1) as usize)
 }

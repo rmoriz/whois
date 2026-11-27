@@ -77,7 +77,9 @@ pub fn parse(
     optstring: &str,
     longopts: &'static [OptDef],
 ) -> (Vec<ParsedOpt>, Vec<OsString>) {
-    let _guard = GETOPT_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = GETOPT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
 
     let cargv: Vec<CString> = argv
         .iter()

@@ -26,7 +26,10 @@ fn ipv4_asn_email() {
         ServerTarget::Host("whois.apnic.net")
     );
     assert_eq!(guess_server(b"AS248"), ServerTarget::Host("whois.ripe.net"));
-    assert_eq!(guess_server(b"foo@example.net"), ServerTarget::UnknownObject);
+    assert_eq!(
+        guess_server(b"foo@example.net"),
+        ServerTarget::UnknownObject
+    );
 }
 
 #[test]

@@ -14,14 +14,46 @@ use crate::printf::{self, Arg};
 const BUG_ADDRESS: &str = "<md+whois@linux.it>";
 
 static LONGOPTS: &[OptDef] = &[
-    OptDef { name: "method", has_arg: HasArg::Optional, val: b'm' as i32 },
-    OptDef { name: "hash", has_arg: HasArg::Optional, val: b'H' as i32 },
-    OptDef { name: "help", has_arg: HasArg::No, val: b'h' as i32 },
-    OptDef { name: "password-fd", has_arg: HasArg::Required, val: b'P' as i32 },
-    OptDef { name: "stdin", has_arg: HasArg::No, val: b's' as i32 },
-    OptDef { name: "salt", has_arg: HasArg::Required, val: b'S' as i32 },
-    OptDef { name: "rounds", has_arg: HasArg::Required, val: b'R' as i32 },
-    OptDef { name: "version", has_arg: HasArg::No, val: b'V' as i32 },
+    OptDef {
+        name: "method",
+        has_arg: HasArg::Optional,
+        val: b'm' as i32,
+    },
+    OptDef {
+        name: "hash",
+        has_arg: HasArg::Optional,
+        val: b'H' as i32,
+    },
+    OptDef {
+        name: "help",
+        has_arg: HasArg::No,
+        val: b'h' as i32,
+    },
+    OptDef {
+        name: "password-fd",
+        has_arg: HasArg::Required,
+        val: b'P' as i32,
+    },
+    OptDef {
+        name: "stdin",
+        has_arg: HasArg::No,
+        val: b's' as i32,
+    },
+    OptDef {
+        name: "salt",
+        has_arg: HasArg::Required,
+        val: b'S' as i32,
+    },
+    OptDef {
+        name: "rounds",
+        has_arg: HasArg::Required,
+        val: b'R' as i32,
+    },
+    OptDef {
+        name: "version",
+        has_arg: HasArg::No,
+        val: b'V' as i32,
+    },
 ];
 
 pub fn run(argv: Vec<OsString>) -> i32 {
@@ -58,9 +90,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
                             && bytes.len() > 2
                             && bytes.last() == Some(&b'$')
                         {
-                            prefix_override = Some(
-                                String::from_utf8_lossy(bytes).into_owned(),
-                            );
+                            prefix_override = Some(String::from_utf8_lossy(bytes).into_owned());
                             selected = None;
                         } else {
                             let Some(method) = methods::find(bytes) else {
@@ -166,11 +196,12 @@ pub fn run(argv: Vec<OsString>) -> i32 {
         };
         match crypt::gensalt(effective_prefix, gen_rounds, &entropy) {
             Some(salt) => salt,
-            None => match methods::build_salt(method, prefix_override.as_deref(), rounds, None, None)
-            {
-                Ok(salt) => salt,
-                Err(error) => salt_error(error),
-            },
+            None => {
+                match methods::build_salt(method, prefix_override.as_deref(), rounds, None, None) {
+                    Ok(salt) => salt,
+                    Err(error) => salt_error(error),
+                }
+            }
         }
     } else {
         match methods::build_salt(
@@ -305,7 +336,7 @@ fn crypt_failed() -> ! {
     crate::error::err_sys("crypt");
     #[cfg(not(target_os = "linux"))]
     {
-        eprint!("crypt failed.\n");
+        eprintln!("crypt failed.");
         std::process::exit(2);
     }
 }

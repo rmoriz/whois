@@ -15,9 +15,7 @@ pub fn err_quit(msg: &str) -> ! {
 
 /// Prints `<prefix>: <strerror(errno)>` to stderr and exits with status 2.
 pub fn err_sys(prefix: &str) -> ! {
-    let code = std::io::Error::last_os_error()
-        .raw_os_error()
-        .unwrap_or(0);
+    let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
     let message = unsafe {
         let ptr = libc::strerror(code);
         if ptr.is_null() {

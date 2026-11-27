@@ -20,7 +20,7 @@ fn dns_flags_go_to_fstring() {
 }
 
 #[test]
-fn i_sets_iana_target_and_H_hides() {
+fn i_sets_iana_target_and_h_hides() {
     let c = parse_from(os(&["whois", "-I", "-H", "example.de"]));
     assert_eq!(c.server.unwrap(), b"\x0e".to_vec());
     assert!(c.hide_discl);

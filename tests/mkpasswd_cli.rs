@@ -54,5 +54,11 @@ fn stdin_password_fd() {
         .write_all(b"secret\n")
         .unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).starts_with("$1$abcdefgh$"), "stdout={:?} stderr={:?} status={:?}", out.stdout, out.stderr, out.status);
+    assert!(
+        String::from_utf8_lossy(&out.stdout).starts_with("$1$abcdefgh$"),
+        "stdout={:?} stderr={:?} status={:?}",
+        out.stdout,
+        out.stderr,
+        out.status
+    );
 }

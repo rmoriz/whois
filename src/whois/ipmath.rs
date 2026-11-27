@@ -65,13 +65,10 @@ impl<'a> Scan<'a> {
 
     fn hex(&mut self) -> Option<u32> {
         self.skip_ws();
-        if self.bytes.get(self.pos) == Some(&b'+') {
-            self.pos += 1;
-        } else if self.bytes.get(self.pos) == Some(&b'-') {
+        if matches!(self.bytes.get(self.pos), Some(b'+') | Some(b'-')) {
             self.pos += 1;
         }
-        if self.bytes[self.pos..].starts_with(b"0x") || self.bytes[self.pos..].starts_with(b"0X")
-        {
+        if self.bytes[self.pos..].starts_with(b"0x") || self.bytes[self.pos..].starts_with(b"0X") {
             self.pos += 2;
         }
         let start = self.pos;
