@@ -1,0 +1,28 @@
+[package]
+name = "whois"
+version = "5.6.6"
+edition = "2021"
+rust-version = "1.75"
+license = "GPL-2.0-or-later"
+description = "Rust port of the Debian whois client and mkpasswd"
+
+[lib]
+name = "whois"
+path = "src/lib.rs"
+
+[[bin]]
+name = "whois"
+path = "src/bin/whois.rs"
+
+[[bin]]
+name = "mkpasswd"
+path = "src/bin/mkpasswd.rs"
+
+[dependencies]
+libc = "0.2"
+idna = "1"
+pwhash = "1"
+getrandom = "0.4"
+
+[profile.release]
+lto = true

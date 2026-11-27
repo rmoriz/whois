@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+pub mod error;
+pub mod i18n;
+pub mod printf;
+
+include!(concat!(env!("OUT_DIR"), "/version.rs"));
