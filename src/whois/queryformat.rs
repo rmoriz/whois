@@ -63,7 +63,7 @@ pub fn queryformat(server: &[u8], flags: &[u8], query: &[u8], client_tag: &[u8])
 
     if !is_ripe && !has_space && flags.is_empty() {
         if server == b"whois.denic.de" && text::in_domain(query, "de") {
-            out.extend_from_slice(b"-T dn ,ace ");
+            out.extend_from_slice(b"-T dn,ace ");
         } else if (server == b"whois.punktum.dk" || server == b"whois.dk-hostmaster.dk")
             && text::in_domain(query, "dk")
         {

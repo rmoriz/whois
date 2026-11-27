@@ -45,10 +45,21 @@ fn charset_options_and_new_gtld_default() {
 
 #[test]
 fn denic_default_flags() {
+    // Upstream builds "-T dn" + ",ace" with no space between them. A space
+    // makes DENIC answer "55000000007 Request not clearly specified".
     assert_eq!(
         queryformat(b"whois.denic.de", b"", b"example.de", b"Md5.6.6").bytes,
-        b"-T dn ,ace example.de".to_vec()
+        b"-T dn,ace example.de".to_vec()
     );
+}
+
+#[test]
+fn denic_query_has_no_space_before_ace() {
+    let query = queryformat(b"whois.denic.de", b"", b"moriz.de", b"Md5.6.6");
+    assert!(!query
+        .bytes
+        .windows(b"dn ,ace".len())
+        .any(|w| w == b"dn ,ace"));
 }
 
 #[test]
