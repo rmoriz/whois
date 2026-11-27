@@ -8,6 +8,7 @@ pub mod net;
 pub mod normalize;
 pub mod query;
 pub mod queryformat;
+pub mod rdap;
 pub mod recode;
 pub mod referral;
 pub mod session;

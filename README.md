@@ -2,7 +2,7 @@
 
 Ein verhaltensgleicher Rust-Nachbau des Debian-`whois`-Clients und von
 `mkpasswd`. Ziel ist Byte-Gleichheit bei Ausgabe, Exit-Codes und
-Server-Auswahl; RDAP folgt als eigener Schritt.
+Server-Auswahl. RDAP ist als zusätzlicher Modus eingebaut.
 
 ## Bauen
 
@@ -73,6 +73,8 @@ sind überschreibbar.
 
 ## Status
 
-Port von whois 5.6.6. RDAP ist als `QueryMode`-Naht vorbereitet und folgt
-in einem separaten Schritt. Notizen und die IANA-Bootstrap-Abfrage stehen
-in [docs/rdap.md](docs/rdap.md) bzw. `scripts/rdap-tlds.sh`.
+Port von whois 5.6.6. RDAP ist als zusätzlicher Modus verfügbar
+(`whois --rdap example.de`, `--whois` erzwingt WHOIS). Per-TLD-Defaults
+stehen in `data/rdap_defaults` und sind standardmäßig leer. Details,
+Bootstrap-Abfrage und Grenzen: [docs/rdap.md](docs/rdap.md),
+`scripts/rdap-tlds.sh`.

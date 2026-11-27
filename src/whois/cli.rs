@@ -17,6 +17,7 @@ const BUG_ADDRESS: &str = "<md+whois@linux.it>";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryMode {
     Whois,
+    Rdap,
 }
 
 #[derive(Debug)]
@@ -30,7 +31,7 @@ pub struct Cli {
     pub no_recursion: bool,
     pub hide_discl: bool,
     pub client_tag: Vec<u8>,
-    pub mode: QueryMode,
+    pub mode: Option<QueryMode>,
 }
 
 static LONGOPTS: &[OptDef] = &[
@@ -229,6 +230,16 @@ static LONGOPTS: &[OptDef] = &[
         has_arg: HasArg::Required,
         val: 11,
     },
+    OptDef {
+        name: "rdap",
+        has_arg: HasArg::No,
+        val: 20,
+    },
+    OptDef {
+        name: "whois",
+        has_arg: HasArg::No,
+        val: 21,
+    },
 ];
 
 pub fn parse_from(argv: Vec<OsString>) -> Cli {
@@ -245,7 +256,7 @@ pub fn parse_from(argv: Vec<OsString>) -> Cli {
         no_recursion: false,
         hide_discl: false,
         client_tag: crate::IDSTRING.as_bytes().to_vec(),
-        mode: QueryMode::Whois,
+        mode: None,
     };
 
     for opt in options {
@@ -314,6 +325,8 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
     }
 
     match code {
+        20 => cli.mode = Some(QueryMode::Rdap),
+        21 => cli.mode = Some(QueryMode::Whois),
         code if code == b'h' as i32 => {
             if let Some(arg) = &option.arg {
                 cli.server = Some(arg.as_bytes().to_vec());

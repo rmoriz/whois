@@ -83,6 +83,10 @@ pub fn nic_handles_post() -> &'static [(&'static str, &'static str)] {
     tables::NIC_HANDLES_POST
 }
 
+pub fn rdap_defaults() -> &'static [(&'static str, &'static str)] {
+    tables::RDAP_DEFAULTS
+}
+
 pub fn servers_charset() -> &'static [CharsetSpec] {
     tables::SERVERS_CHARSET
 }

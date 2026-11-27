@@ -1,0 +1,9 @@
+# TLD	RDAP base URL
+#
+# Opt-in table for switching the default from WHOIS to RDAP per TLD.
+# Entries are matched against the end of the normalized (punycode) query.
+# First match wins. Examples:
+#
+# de	https://rdap.denic.de/
+# com	https://rdap.verisign.com/com/v1/
+# app	https://pubapi.registry.google/rdap/

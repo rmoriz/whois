@@ -7,7 +7,7 @@ use std::os::unix::ffi::OsStrExt;
 use crate::error;
 use crate::i18n;
 use crate::printf::{self, Arg};
-use crate::whois::cli::{self, Cli};
+use crate::whois::cli::{self, Cli, QueryMode};
 use crate::whois::config;
 use crate::whois::guess;
 use crate::whois::hide::DisclaimerFilter;
@@ -15,10 +15,11 @@ use crate::whois::ipmath;
 use crate::whois::net::{self, Connection};
 use crate::whois::normalize;
 use crate::whois::queryformat::{queryformat, PreparedQuery};
+use crate::whois::rdap;
 use crate::whois::recode::Recoder;
 use crate::whois::referral::{self, HandlerKind};
 use crate::whois::session::Session;
-use crate::whois::target::{CharsetSpec, ServerTarget};
+use crate::whois::target::{self, CharsetSpec, ServerTarget};
 
 const DEFAULT_SERVER: &str = "whois.arin.net";
 const IANA_SERVER: &[u8] = b"whois.iana.org";
@@ -45,6 +46,26 @@ pub fn run(cli: Cli) -> i32 {
     let query = cli.query.clone();
     let flags = &cli.flags;
 
+    let config_match = if cli.server.is_none() {
+        config::match_config_file(&query)
+    } else {
+        None
+    };
+
+    match select_rdap(
+        &cli,
+        &query,
+        config_match.is_some(),
+        target::rdap_defaults(),
+    ) {
+        Some(Some(base)) => return rdap::run(&base, &query, cli.verbose),
+        Some(None) => {
+            eprintln!("rdap: no RDAP server known for this query");
+            return 1;
+        }
+        None => {}
+    }
+
     let target = if let Some(server) = cli.server.clone() {
         if server == [0x0e] {
             QueryTarget::Encoded(ServerTarget::Iana)
@@ -62,7 +83,7 @@ pub fn run(cli: Cli) -> i32 {
             host: b"whois.ripe.net".to_vec(),
             port: None,
         }
-    } else if let Some(server) = config::match_config_file(&query) {
+    } else if let Some(server) = config_match {
         if cli.port.is_some() {
             QueryTarget::Host {
                 host: server,
@@ -207,6 +228,36 @@ fn handle_query_inner(
             },
         }
     }
+}
+
+/// Decides whether this query goes to RDAP instead of WHOIS.
+///
+/// Returns `None` for WHOIS, `Some(Some(base))` for RDAP with a server, and
+/// `Some(None)` when RDAP was explicitly requested but no server is known.
+fn select_rdap(
+    cli: &Cli,
+    query: &[u8],
+    has_config_match: bool,
+    table: &'static [(&'static str, &'static str)],
+) -> Option<Option<String>> {
+    if cli.mode == Some(QueryMode::Rdap) {
+        let base = cli
+            .server
+            .as_ref()
+            .filter(|server| server.first().is_some_and(|byte| *byte >= b' '))
+            .map(|server| String::from_utf8_lossy(server).into_owned())
+            .or_else(|| rdap::lookup_in(table, query).map(str::to_string));
+        return Some(base);
+    }
+    if cli.mode == Some(QueryMode::Whois)
+        || cli.server.is_some()
+        || cli.port.is_some()
+        || !cli.flags.is_empty()
+        || has_config_match
+    {
+        return None;
+    }
+    rdap::lookup_in(table, query).map(|base| Some(base.to_string()))
 }
 
 /// `-p` applies to the first server; referrals only use their own port when
@@ -435,7 +486,64 @@ fn write_stdout(bytes: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{prepare_query, referral_exit};
+    use super::{prepare_query, referral_exit, select_rdap};
+    use crate::whois::cli::{Cli, QueryMode};
+
+    const TABLE: &[(&str, &str)] = &[("de", "https://rdap.example/")];
+
+    fn cli(mode: Option<QueryMode>) -> Cli {
+        Cli {
+            server: None,
+            port: None,
+            query: b"example.de".to_vec(),
+            flags: Vec::new(),
+            nopar: false,
+            verbose: false,
+            no_recursion: false,
+            hide_discl: false,
+            client_tag: Vec::new(),
+            mode,
+        }
+    }
+
+    #[test]
+    fn per_tld_default_selects_rdap() {
+        assert_eq!(
+            select_rdap(&cli(None), b"example.de", false, TABLE),
+            Some(Some("https://rdap.example/".to_string()))
+        );
+        assert_eq!(select_rdap(&cli(None), b"example.org", false, TABLE), None);
+    }
+
+    #[test]
+    fn explicit_whois_inputs_win_over_the_default() {
+        let mut explicit = cli(None);
+        explicit.server = Some(b"whois.example".to_vec());
+        assert_eq!(select_rdap(&explicit, b"example.de", false, TABLE), None);
+        assert_eq!(select_rdap(&cli(None), b"example.de", true, TABLE), None);
+        assert_eq!(
+            select_rdap(&cli(Some(QueryMode::Whois)), b"example.de", false, TABLE),
+            None
+        );
+    }
+
+    #[test]
+    fn explicit_rdap_uses_host_as_base_or_fails() {
+        assert_eq!(
+            select_rdap(&cli(Some(QueryMode::Rdap)), b"example.de", false, TABLE),
+            Some(Some("https://rdap.example/".to_string()))
+        );
+        assert_eq!(
+            select_rdap(&cli(Some(QueryMode::Rdap)), b"example.org", false, TABLE),
+            Some(None)
+        );
+        let mut custom = cli(Some(QueryMode::Rdap));
+        custom.server = Some(b"http://127.0.0.1:8080".to_vec());
+        assert_eq!(
+            select_rdap(&custom, b"example.org", false, TABLE),
+            Some(Some("http://127.0.0.1:8080".to_string()))
+        );
+    }
 
     #[test]
     fn recursive_queries_are_sent_raw() {

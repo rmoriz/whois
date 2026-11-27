@@ -47,3 +47,42 @@ Hinweise für die spätere Integration:
 - Für einen kompilierten Default (analog zu `tld_serv_list`) würde eine
   kuratierte `data/rdap_defaults`-Liste reichen; der Bootstrap eignet sich
   als Quelle bzw. für einen Laufzeit-Update.
+
+## Modus in dieser Implementierung
+
+RDAP ist ein zusätzlicher Modus; das WHOIS-Verhalten bleibt der Default und
+die byte-genauen Golden-Tests bleiben unverändert. Die neuen Optionen stehen
+bewusst nicht in `--help`, weil dessen Ausgabe 1:1 dem C-Client entsprechen
+soll; dokumentiert sind sie hier.
+
+```sh
+whois --rdap example.de          # RDAP erzwingen (Bootstrap/Default-Tabelle)
+whois --rdap -h https://rdap.denic.de/ example.de
+whois --whois example.de         # WHOIS erzwingen (auch wenn Default RDAP wäre)
+```
+
+- `-h` liefert im RDAP-Modus die Base-URL (Schema optional, Default `https`).
+- `-p`, `-I`, RIPE-Flags und `whois.conf` erzwingen WHOIS, außer `--rdap`
+  steht explizit davor.
+- Ausgabe ist der unveränderte JSON-Body der Registry; HTTP-Fehler gehen mit
+  Status 1 auf stderr, Netzwerk-/TLS-Fehler mit Status 2.
+- Es gibt keinen automatischen Fallback auf WHOIS.
+
+### Per-TLD-Default
+
+`data/rdap_defaults` ist eine opt-in-Tabelle `tld<TAB>base-url`, die beim Build
+zu einer Lookup-Tabelle kompiliert wird:
+
+```
+de	https://rdap.denic.de/
+com	https://rdap.verisign.com/com/v1/
+```
+
+Nach dem Eintragen und `cargo build` geht `whois example.de` automatisch über
+RDAP, sofern kein `-h`/`-p`/`-I`/RIPE-Flag/`whois.conf`-Treffer WHOIS erzwingt.
+Die Tabelle ist standardmäßig leer, damit der Port ohne Verhaltensänderung
+ausgeliefert wird. IDN-TLDs werden als `xn--…` eingetragen.
+
+Aktuell werden nur **Domain**-Queries unterstützt. IP- und ASN-Queries nutzen
+weiterhin WHOIS; dafür bräuchte es die separaten Bootstrap-Registries
+`ipv4.json`/`ipv6.json`/`asn.json`.
