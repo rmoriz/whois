@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+env:
+  LANG: C.UTF-8
+
 jobs:
   rust:
     runs-on: ubuntu-latest
