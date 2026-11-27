@@ -44,179 +44,202 @@ const fn method(
     }
 }
 
-#[cfg(have_libxcrypt)]
-static METHODS: &[CryptMethod] = &[
-    method("auto", None, 0, 0, RoundsKind::None, None),
-    method("des", Some(""), 2, 2, RoundsKind::None, None),
-    method("md5", Some("$1$"), 8, 8, RoundsKind::None, None),
-    method(
-        "yescrypt",
-        Some("$y$"),
-        0,
-        0,
-        RoundsKind::Count,
-        Some("Yescrypt"),
-    ),
-    method(
-        "scrypt",
-        Some("$7$"),
-        0,
-        0,
-        RoundsKind::Count,
-        Some("scrypt"),
-    ),
-    method(
-        "bcrypt",
-        Some("$2b$"),
-        22,
-        22,
-        RoundsKind::Log2,
-        Some("bcrypt"),
-    ),
-    method(
-        "bcrypt_a",
-        Some("$2a$"),
-        22,
-        22,
-        RoundsKind::Log2,
-        Some("bcrypt (obsolete $2a$ version)"),
-    ),
-    method(
-        "sha512crypt",
-        Some("$6$"),
-        8,
-        16,
-        RoundsKind::Count,
-        Some("SHA-512"),
-    ),
-    method(
-        "sha256crypt",
-        Some("$5$"),
-        8,
-        16,
-        RoundsKind::Count,
-        Some("SHA-256"),
-    ),
-    method("sha-256", Some("$5$"), 8, 16, RoundsKind::Count, None),
-    method("sha-512", Some("$6$"), 8, 16, RoundsKind::Count, None),
-    method(
-        "sunmd5",
-        Some("$md5$"),
-        8,
-        8,
-        RoundsKind::Count,
-        Some("SunMD5"),
-    ),
-    method("md5crypt", Some("$1$"), 8, 8, RoundsKind::None, Some("MD5")),
-    method(
-        "bsdicrypt",
-        Some("_"),
-        0,
-        0,
-        RoundsKind::None,
-        Some("BSDI extended DES-based crypt(3)"),
-    ),
-    method(
-        "descrypt",
-        Some(""),
-        2,
-        2,
-        RoundsKind::None,
-        Some("standard 56 bit DES-based crypt(3)"),
-    ),
-    method(
-        "sm3crypt",
-        Some("$sm3$"),
-        0,
-        0,
-        RoundsKind::Count,
-        Some("ShangMi 3"),
-    ),
-    method(
-        "sm3_yescrypt",
-        Some("$sm3y$"),
-        0,
-        0,
-        RoundsKind::Count,
-        Some("ShangMi 3 Yescrypt"),
-    ),
-    method(
-        "gost_yescrypt",
-        Some("$gy$"),
-        0,
-        0,
-        RoundsKind::Count,
-        Some("GOST Yescrypt"),
-    ),
-    method("nt", Some("$3$"), 0, 0, RoundsKind::None, Some("NT-Hash")),
-];
+fn build_methods() -> Vec<CryptMethod> {
+    #[cfg(have_libxcrypt)]
+    let mut methods = vec![
+        method("auto", None, 0, 0, RoundsKind::None, None),
+        method("des", Some(""), 2, 2, RoundsKind::None, None),
+        method("md5", Some("$1$"), 8, 8, RoundsKind::None, None),
+        method(
+            "yescrypt",
+            Some("$y$"),
+            0,
+            0,
+            RoundsKind::Count,
+            Some("Yescrypt"),
+        ),
+        method(
+            "scrypt",
+            Some("$7$"),
+            0,
+            0,
+            RoundsKind::Count,
+            Some("scrypt"),
+        ),
+        method(
+            "bcrypt",
+            Some("$2b$"),
+            22,
+            22,
+            RoundsKind::Log2,
+            Some("bcrypt"),
+        ),
+        method(
+            "bcrypt_a",
+            Some("$2a$"),
+            22,
+            22,
+            RoundsKind::Log2,
+            Some("bcrypt (obsolete $2a$ version)"),
+        ),
+        method(
+            "sha512crypt",
+            Some("$6$"),
+            8,
+            16,
+            RoundsKind::Count,
+            Some("SHA-512"),
+        ),
+        method(
+            "sha256crypt",
+            Some("$5$"),
+            8,
+            16,
+            RoundsKind::Count,
+            Some("SHA-256"),
+        ),
+        method("sha-256", Some("$5$"), 8, 16, RoundsKind::Count, None),
+        method("sha-512", Some("$6$"), 8, 16, RoundsKind::Count, None),
+        method(
+            "sunmd5",
+            Some("$md5$"),
+            8,
+            8,
+            RoundsKind::Count,
+            Some("SunMD5"),
+        ),
+        method("md5crypt", Some("$1$"), 8, 8, RoundsKind::None, Some("MD5")),
+        method(
+            "bsdicrypt",
+            Some("_"),
+            0,
+            0,
+            RoundsKind::None,
+            Some("BSDI extended DES-based crypt(3)"),
+        ),
+        method(
+            "descrypt",
+            Some(""),
+            2,
+            2,
+            RoundsKind::None,
+            Some("standard 56 bit DES-based crypt(3)"),
+        ),
+    ];
 
-#[cfg(not(have_libxcrypt))]
-static METHODS: &[CryptMethod] = &[
-    // Without libxcrypt the pure-Rust backend cannot do yescrypt; auto maps
-    // to a conservative SHA-512 password hash.
-    method("auto", Some("$6$"), 8, 16, RoundsKind::Count, None),
-    method("des", Some(""), 2, 2, RoundsKind::None, None),
-    method("md5", Some("$1$"), 8, 8, RoundsKind::None, None),
-    method(
-        "bcrypt",
-        Some("$2b$"),
-        22,
-        22,
-        RoundsKind::Log2,
-        Some("bcrypt"),
-    ),
-    method(
-        "bcrypt_a",
-        Some("$2a$"),
-        22,
-        22,
-        RoundsKind::Log2,
-        Some("bcrypt (obsolete $2a$ version)"),
-    ),
-    method(
-        "sha512crypt",
-        Some("$6$"),
-        8,
-        16,
-        RoundsKind::Count,
-        Some("SHA-512"),
-    ),
-    method(
-        "sha256crypt",
-        Some("$5$"),
-        8,
-        16,
-        RoundsKind::Count,
-        Some("SHA-256"),
-    ),
-    method("sha-256", Some("$5$"), 8, 16, RoundsKind::Count, None),
-    method("sha-512", Some("$6$"), 8, 16, RoundsKind::Count, None),
-    method("md5crypt", Some("$1$"), 8, 8, RoundsKind::None, Some("MD5")),
-    method(
-        "bsdicrypt",
-        Some("_"),
+    #[cfg(all(have_libxcrypt, libxcrypt_sm3))]
+    {
+        methods.push(method(
+            "sm3crypt",
+            Some("$sm3$"),
+            0,
+            0,
+            RoundsKind::Count,
+            Some("ShangMi 3"),
+        ));
+        methods.push(method(
+            "sm3_yescrypt",
+            Some("$sm3y$"),
+            0,
+            0,
+            RoundsKind::Count,
+            Some("ShangMi 3 Yescrypt"),
+        ));
+    }
+    #[cfg(all(have_libxcrypt, libxcrypt_gost))]
+    {
+        methods.push(method(
+            "gost_yescrypt",
+            Some("$gy$"),
+            0,
+            0,
+            RoundsKind::Count,
+            Some("GOST Yescrypt"),
+        ));
+    }
+    #[cfg(all(have_libxcrypt, not(libxcrypt_sm3)))]
+    methods.retain(|m| !m.name.starts_with("sm3"));
+    #[cfg(have_libxcrypt)]
+    methods.push(method(
+        "nt",
+        Some("$3$"),
         0,
         0,
         RoundsKind::None,
-        Some("BSDI extended DES-based crypt(3)"),
-    ),
-    method(
-        "descrypt",
-        Some(""),
-        2,
-        2,
-        RoundsKind::None,
-        Some("standard 56 bit DES-based crypt(3)"),
-    ),
-];
+        Some("NT-Hash"),
+    ));
+
+    #[cfg(not(have_libxcrypt))]
+    let methods = vec![
+        // Without libxcrypt the pure-Rust backend cannot do yescrypt; auto maps
+        // to a conservative SHA-512 password hash.
+        method("auto", Some("$6$"), 8, 16, RoundsKind::Count, None),
+        method("des", Some(""), 2, 2, RoundsKind::None, None),
+        method("md5", Some("$1$"), 8, 8, RoundsKind::None, None),
+        method(
+            "bcrypt",
+            Some("$2b$"),
+            22,
+            22,
+            RoundsKind::Log2,
+            Some("bcrypt"),
+        ),
+        method(
+            "bcrypt_a",
+            Some("$2a$"),
+            22,
+            22,
+            RoundsKind::Log2,
+            Some("bcrypt (obsolete $2a$ version)"),
+        ),
+        method(
+            "sha512crypt",
+            Some("$6$"),
+            8,
+            16,
+            RoundsKind::Count,
+            Some("SHA-512"),
+        ),
+        method(
+            "sha256crypt",
+            Some("$5$"),
+            8,
+            16,
+            RoundsKind::Count,
+            Some("SHA-256"),
+        ),
+        method("sha-256", Some("$5$"), 8, 16, RoundsKind::Count, None),
+        method("sha-512", Some("$6$"), 8, 16, RoundsKind::Count, None),
+        method("md5crypt", Some("$1$"), 8, 8, RoundsKind::None, Some("MD5")),
+        method(
+            "bsdicrypt",
+            Some("_"),
+            0,
+            0,
+            RoundsKind::None,
+            Some("BSDI extended DES-based crypt(3)"),
+        ),
+        method(
+            "descrypt",
+            Some(""),
+            2,
+            2,
+            RoundsKind::None,
+            Some("standard 56 bit DES-based crypt(3)"),
+        ),
+    ];
+
+    methods
+}
+
+static METHODS: std::sync::OnceLock<Vec<CryptMethod>> = std::sync::OnceLock::new();
 
 pub fn all() -> &'static [CryptMethod] {
-    METHODS
+    METHODS.get_or_init(build_methods)
 }
 
 pub fn find(name: &[u8]) -> Option<&'static CryptMethod> {
-    METHODS
+    all()
         .iter()
         .find(|method| method.name.as_bytes().eq_ignore_ascii_case(name))
 }

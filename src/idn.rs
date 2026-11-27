@@ -27,8 +27,15 @@ pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-#[cfg(not(have_libidn2))]
+#[cfg(all(not(have_libidn2), feature = "pure-idn"))]
 pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(domain).ok()?;
     idna::domain_to_ascii(text).ok().map(String::into_bytes)
+}
+
+#[cfg(all(not(have_libidn2), not(feature = "pure-idn")))]
+pub fn to_ascii(_domain: &[u8]) -> Option<Vec<u8>> {
+    // No IDN backend available; the C client also passes the name through
+    // unchanged when libidn is not compiled in.
+    None
 }

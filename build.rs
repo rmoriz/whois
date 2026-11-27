@@ -110,6 +110,8 @@ fn generate_catalogs(out_dir: &Path) {
 fn detect_system_libs() {
     for (cfg, package) in [("have_libidn2", "libidn2"), ("have_libxcrypt", "libxcrypt")] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");
+        println!("cargo:rustc-check-cfg=cfg(libxcrypt_sm3)");
+        println!("cargo:rustc-check-cfg=cfg(libxcrypt_gost)");
         let output = Command::new("pkg-config")
             .args(["--libs", package])
             .output();
@@ -118,6 +120,25 @@ fn detect_system_libs() {
             continue;
         }
         println!("cargo:rustc-cfg={cfg}");
+        if cfg == "have_libxcrypt" {
+            if let Ok(version) = Command::new("pkg-config")
+                .args(["--modversion", package])
+                .output()
+            {
+                let version = String::from_utf8_lossy(&version.stdout);
+                let mut parts = version.trim().split('.');
+                let major = parts.next().and_then(|p| p.parse::<u32>().ok());
+                let minor = parts.next().and_then(|p| p.parse::<u32>().ok());
+                if let (Some(major), Some(minor)) = (major, minor) {
+                    if (major, minor) >= (4, 4) {
+                        println!("cargo:rustc-cfg=libxcrypt_gost");
+                    }
+                    if (major, minor) >= (4, 5) {
+                        println!("cargo:rustc-cfg=libxcrypt_sm3");
+                    }
+                }
+            }
+        }
         for token in String::from_utf8_lossy(&output.stdout).split_whitespace() {
             if let Some(lib) = token.strip_prefix("-l") {
                 println!("cargo:rustc-link-lib={lib}");

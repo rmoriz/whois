@@ -3,39 +3,39 @@ use whois::whois::queryformat::*;
 
 #[test]
 fn ripe_server_gets_client_tag() {
-    let q = queryformat(b"whois.ripe.net", b"", b"AS248", "Md5.6.6");
+    let q = queryformat(b"whois.ripe.net", b"", b"AS248", b"Md5.6.6");
     assert_eq!(q.bytes, b"-V Md5.6.6 --charset UTF-8 AS248".to_vec());
 }
 
 #[test]
 fn traditional_server_warns_and_keeps_flags() {
-    let q = queryformat(b"whois.denic.de", b"-T dn ", b"example.de", "Md5.6.6");
+    let q = queryformat(b"whois.denic.de", b"-T dn ", b"example.de", b"Md5.6.6");
     assert_eq!(q.bytes, b"-T dn example.de".to_vec());
 }
 
 #[test]
 fn arin_mangles_query() {
     assert_eq!(
-        queryformat(b"whois.arin.net", b"", b"AS248", "Md5.6.6").bytes,
+        queryformat(b"whois.arin.net", b"", b"AS248", b"Md5.6.6").bytes,
         b"a 248".to_vec()
     );
     assert_eq!(
-        queryformat(b"whois.arin.net", b"", b"1.2.3.0/24", "Md5.6.6").bytes,
+        queryformat(b"whois.arin.net", b"", b"1.2.3.0/24", b"Md5.6.6").bytes,
         b"r + = 1.2.3.0/24".to_vec()
     );
     assert_eq!(
-        queryformat(b"whois.arin.net", b"", b"1.2.3.4", "Md5.6.6").bytes,
+        queryformat(b"whois.arin.net", b"", b"1.2.3.4", b"Md5.6.6").bytes,
         b"n + 1.2.3.4".to_vec()
     );
 }
 
 #[test]
 fn charset_options_and_new_gtld_default() {
-    let q = queryformat(b"whois.ripe.net", b"", b"example.net", "Md5.6.6");
+    let q = queryformat(b"whois.ripe.net", b"", b"example.net", b"Md5.6.6");
     assert_eq!(q.charset.unwrap().charset, "utf-8");
     assert_eq!(q.bytes, b"-V Md5.6.6 --charset UTF-8 example.net".to_vec());
     assert_eq!(
-        queryformat(b"whois.nic.xyz", b"", b"example.xyz", "Md5.6.6")
+        queryformat(b"whois.nic.xyz", b"", b"example.xyz", b"Md5.6.6")
             .charset
             .unwrap()
             .charset,
@@ -46,7 +46,7 @@ fn charset_options_and_new_gtld_default() {
 #[test]
 fn denic_default_flags() {
     assert_eq!(
-        queryformat(b"whois.denic.de", b"", b"example.de", "Md5.6.6").bytes,
+        queryformat(b"whois.denic.de", b"", b"example.de", b"Md5.6.6").bytes,
         b"-T dn ,ace example.de".to_vec()
     );
 }

@@ -51,3 +51,69 @@ fn queries_local_server() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stdout, b"Name: Example\n\n");
 }
+
+#[test]
+fn port_applies_without_host() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::process::Command;
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0u8; 64];
+        let _ = socket.read(&mut request).unwrap();
+        socket.write_all(b"Name: Example\r\n").unwrap();
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_whois"))
+        .args(["-p", &port, "foobar-baz"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("WHOIS_SERVER", "127.0.0.1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, b"Name: Example\n");
+}
+
+#[test]
+fn non_utf8_query_survives_verbose() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::Command;
+    use std::sync::mpsc;
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0u8; 64];
+        while !request.ends_with(b"\r\n") {
+            let read = socket.read(&mut buffer).unwrap();
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..read]);
+        }
+        sender.send(request).unwrap();
+        socket.write_all(b"Name: X\r\n").unwrap();
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_whois"))
+        .args(["-h", "127.0.0.1", "-p", &port, "--verbose"])
+        .arg(OsString::from_vec(b"caf\xe9.net".to_vec()))
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(receiver.recv().unwrap(), b"caf\xe9.net\r\n");
+    assert!(output
+        .stdout
+        .windows(b"Query string: \"caf\xe9.net\"\n\n".len())
+        .any(|window| window == b"Query string: \"caf\xe9.net\"\n\n"));
+}

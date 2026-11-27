@@ -26,13 +26,13 @@ pub struct PreparedQuery {
     pub warning: bool,
 }
 
-pub fn queryformat(server: &[u8], flags: &[u8], query: &[u8], client_tag: &str) -> PreparedQuery {
+pub fn queryformat(server: &[u8], flags: &[u8], query: &[u8], client_tag: &[u8]) -> PreparedQuery {
     let mut out = Vec::new();
     let mut is_ripe = false;
 
     if RIPE_SERVERS.iter().any(|ripe| server == ripe.as_bytes()) {
         out.extend_from_slice(b"-V ");
-        out.extend_from_slice(client_tag.as_bytes());
+        out.extend_from_slice(client_tag);
         out.push(b' ');
         is_ripe = true;
     }

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libidn2-dev libcrypt-dev gettext locales
+      - run: sudo locale-gen de_DE.UTF-8 fr_FR.UTF-8
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  golden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libidn2-dev libcrypt-dev gettext locales perl
+      - run: sudo locale-gen de_DE.UTF-8 fr_FR.UTF-8
+      - name: Build C reference 5.6.6
+        run: |
+          git clone https://salsa.debian.org/md/whois.git reference
+          git -C reference checkout 1024386
+          make -C reference CONFIG_FILE="$PWD/reference/whois.conf" HAVE_ICONV=1 whois mkpasswd
+      - run: WHOIS_REF_DIR="$PWD/reference" cargo test --test fidelity

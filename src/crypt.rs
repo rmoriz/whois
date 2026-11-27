@@ -7,8 +7,10 @@ mod backend {
     use std::os::raw::{c_char, c_int, c_ulong, c_void};
 
     extern "C" {
-        fn crypt(key: *const c_char, salt: *const c_char) -> *mut c_char;
-        fn crypt_gensalt(
+        #[link_name = "crypt"]
+        fn libc_crypt(key: *const c_char, salt: *const c_char) -> *mut c_char;
+        #[link_name = "crypt_gensalt"]
+        fn libc_crypt_gensalt(
             prefix: *const c_char,
             count: c_ulong,
             rbytes: *const c_char,
@@ -19,7 +21,7 @@ mod backend {
     pub fn crypt(password: &[u8], salt: &str) -> Option<String> {
         let password = CString::new(password).ok()?;
         let salt = CString::new(salt).ok()?;
-        let result = unsafe { crypt(password.as_ptr(), salt.as_ptr()) };
+        let result = unsafe { libc_crypt(password.as_ptr(), salt.as_ptr()) };
         if result.is_null() {
             return None;
         }
@@ -36,7 +38,7 @@ mod backend {
             None => None,
         };
         let result = unsafe {
-            crypt_gensalt(
+            libc_crypt_gensalt(
                 prefix
                     .as_ref()
                     .map(|value| value.as_ptr())

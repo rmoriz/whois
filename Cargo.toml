@@ -2,7 +2,7 @@
 name = "whois"
 version = "5.6.6"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.85"
 license = "GPL-2.0-or-later"
 description = "Rust port of the Debian whois client and mkpasswd"
 
@@ -18,9 +18,14 @@ path = "src/bin/whois.rs"
 name = "mkpasswd"
 path = "src/bin/mkpasswd.rs"
 
+[features]
+default = []
+# Pure-Rust IDN fallback for systems without libidn2 (needs a newer toolchain).
+pure-idn = ["dep:idna"]
+
 [dependencies]
 libc = "0.2"
-idna = "1"
+idna = { version = "1", optional = true }
 pwhash = "1"
 getrandom = "0.4"
 

@@ -95,7 +95,7 @@ fn regex_matches(pattern: &[u8], query: &[u8]) -> Result<bool, String> {
     let flags = libc::REG_EXTENDED | libc::REG_ICASE | libc::REG_NOSUB;
     let compiled = unsafe { libc::regcomp(&mut regex, pattern_c.as_ptr(), flags) };
     if compiled != 0 {
-        let mut message = [0i8; 1024];
+        let mut message = [0 as libc::c_char; 1024];
         unsafe {
             libc::regerror(compiled, &regex, message.as_mut_ptr(), message.len());
             libc::regfree(&mut regex);
@@ -116,7 +116,7 @@ fn regex_matches(pattern: &[u8], query: &[u8]) -> Result<bool, String> {
     } else if result == libc::REG_NOMATCH {
         Ok(false)
     } else {
-        let mut message = [0i8; 1024];
+        let mut message = [0 as libc::c_char; 1024];
         unsafe {
             libc::regerror(result, &regex, message.as_mut_ptr(), message.len());
         }

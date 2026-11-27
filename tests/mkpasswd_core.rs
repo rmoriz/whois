@@ -55,3 +55,10 @@ fn direct_prefix_passthrough() {
         "$6$abcdefgh"
     );
 }
+
+#[cfg(not(libxcrypt_sm3))]
+#[test]
+fn sm3_is_absent_without_new_libxcrypt() {
+    assert!(find(b"sm3crypt").is_none());
+    assert!(find(b"sm3_yescrypt").is_none());
+}

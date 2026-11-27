@@ -94,7 +94,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
                             selected = None;
                         } else {
                             let Some(method) = methods::find(bytes) else {
-                                eprintln!(
+                                eprint!(
                                     "{}",
                                     printf::format(
                                         &i18n::gettext("Invalid method '%s'.\n"),
@@ -118,7 +118,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
                         password_fd = Some(value as i32);
                     }
                     _ => {
-                        eprintln!(
+                        eprint!(
                             "{}",
                             printf::format(
                                 &i18n::gettext("Invalid number '%s'.\n"),
@@ -136,7 +136,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
                 match parse_number(arg.as_bytes()) {
                     Some(value) if value >= 0 => rounds = value as u32,
                     _ => {
-                        eprintln!(
+                        eprint!(
                             "{}",
                             printf::format(
                                 &i18n::gettext("Invalid number '%s'.\n"),
@@ -155,7 +155,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
             code if code == b'V' as i32 => display_version(),
             code if code == b'h' as i32 => display_help(0),
             _ => {
-                eprintln!(
+                eprint!(
                     "{}",
                     printf::format(
                         &i18n::gettext("Try '%s --help' for more information.\n"),
@@ -185,7 +185,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
     let method = selected.unwrap_or_else(|| &methods::all()[0]);
     let effective_prefix = prefix_override.as_deref().or(method.prefix);
 
-    let generate = salt_arg.as_deref().map_or(true, |salt| salt.is_empty());
+    let generate = salt_arg.as_deref().is_none_or(|salt| salt.is_empty());
     let salt = if generate {
         let mut entropy = [0u8; 64];
         let _ = getrandom::fill(&mut entropy);
@@ -243,7 +243,8 @@ fn parse_number(bytes: &[u8]) -> Option<i64> {
     let text = std::str::from_utf8(bytes).ok()?;
     let text = text.trim();
     if text.is_empty() {
-        return None;
+        // C's strtol("") returns 0 with *endptr == '\0'.
+        return Some(0);
     }
     text.parse::<i64>().ok()
 }
@@ -262,7 +263,7 @@ fn read_password_fd(fd: i32) -> Vec<u8> {
             if error.kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
-            crate::error::err_quit(&format!("fgetc: {error}"));
+            crate::error::err_sys_io("fgetc", &error);
         }
         if read == 0 {
             break;

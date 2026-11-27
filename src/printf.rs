@@ -4,70 +4,94 @@
 //! The translation catalogs only use `%s`, `%d`, `%u`, `%c` and `%%`, in the
 //! same order as the arguments. Anything else is copied through unchanged.
 
-/// One argument for [`format`].
+/// One argument for [`format`] / [`format_bytes`].
 #[derive(Debug, Clone, Copy)]
 pub enum Arg<'a> {
     Str(&'a str),
+    /// Raw bytes, for queries and server names that need not be UTF-8.
+    Bytes(&'a [u8]),
     Int(i64),
     UInt(u64),
     Char(char),
 }
 
-/// Formats `fmt`, consuming `args` left to right.
+/// Formats `fmt` as a UTF-8 string (invalid byte arguments become U+FFFD).
 pub fn format(fmt: &str, args: &[Arg<'_>]) -> String {
-    let mut out = String::with_capacity(fmt.len() + 16);
-    let mut args = args.iter();
-    let mut chars = fmt.chars().peekable();
+    String::from_utf8_lossy(&format_bytes(fmt, args)).into_owned()
+}
 
-    while let Some(ch) = chars.next() {
-        if ch != '%' {
-            out.push(ch);
+/// Formats `fmt` byte for byte, preserving non-UTF-8 `Bytes` arguments.
+pub fn format_bytes(fmt: &str, args: &[Arg<'_>]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(fmt.len() + 16);
+    let bytes = fmt.as_bytes();
+    let mut position = 0;
+    let mut argument = 0;
+
+    while position < bytes.len() {
+        if bytes[position] != b'%' {
+            out.push(bytes[position]);
+            position += 1;
             continue;
         }
-        match chars.peek().copied() {
-            Some('%') => {
-                chars.next();
-                out.push('%');
+        position += 1;
+        if position >= bytes.len() {
+            out.push(b'%');
+            break;
+        }
+        match bytes[position] {
+            b'%' => {
+                out.push(b'%');
+                position += 1;
             }
-            Some('s') => {
-                chars.next();
-                match args.next().copied() {
-                    Some(Arg::Str(s)) => out.push_str(s),
-                    Some(Arg::Char(c)) => out.push(c),
-                    _ => out.push_str("%s"),
+            b's' => {
+                position += 1;
+                match args.get(argument).copied() {
+                    Some(Arg::Str(value)) => out.extend_from_slice(value.as_bytes()),
+                    Some(Arg::Bytes(value)) => out.extend_from_slice(value),
+                    Some(Arg::Char(value)) => push_char(&mut out, value),
+                    _ => out.extend_from_slice(b"%s"),
                 }
+                argument += 1;
             }
-            Some('d') => {
-                chars.next();
-                match args.next().copied() {
-                    Some(Arg::Int(n)) => out.push_str(&n.to_string()),
-                    Some(Arg::UInt(n)) => out.push_str(&n.to_string()),
-                    _ => out.push_str("%d"),
+            b'd' => {
+                position += 1;
+                match args.get(argument).copied() {
+                    Some(Arg::Int(value)) => out.extend_from_slice(value.to_string().as_bytes()),
+                    Some(Arg::UInt(value)) => out.extend_from_slice(value.to_string().as_bytes()),
+                    _ => out.extend_from_slice(b"%d"),
                 }
+                argument += 1;
             }
-            Some('u') => {
-                chars.next();
-                match args.next().copied() {
-                    Some(Arg::UInt(n)) => out.push_str(&n.to_string()),
-                    Some(Arg::Int(n)) => out.push_str(&n.to_string()),
-                    _ => out.push_str("%u"),
+            b'u' => {
+                position += 1;
+                match args.get(argument).copied() {
+                    Some(Arg::UInt(value)) => out.extend_from_slice(value.to_string().as_bytes()),
+                    Some(Arg::Int(value)) => out.extend_from_slice(value.to_string().as_bytes()),
+                    _ => out.extend_from_slice(b"%u"),
                 }
+                argument += 1;
             }
-            Some('c') => {
-                chars.next();
-                match args.next().copied() {
-                    Some(Arg::Char(c)) => out.push(c),
-                    Some(Arg::Int(n)) => {
-                        if let Some(c) = char::from_u32(n as u32) {
-                            out.push(c);
+            b'c' => {
+                position += 1;
+                match args.get(argument).copied() {
+                    Some(Arg::Char(value)) => push_char(&mut out, value),
+                    Some(Arg::Int(value)) => {
+                        if let Some(value) = char::from_u32(value as u32) {
+                            push_char(&mut out, value);
                         }
                     }
-                    _ => out.push_str("%c"),
+                    _ => out.extend_from_slice(b"%c"),
                 }
+                argument += 1;
             }
-            _ => out.push('%'),
+            _ => out.push(b'%'),
         }
     }
 
     out
+}
+
+fn push_char(out: &mut Vec<u8>, value: char) {
+    let mut buffer = [0u8; 4];
+    out.extend_from_slice(value.encode_utf8(&mut buffer).as_bytes());
 }

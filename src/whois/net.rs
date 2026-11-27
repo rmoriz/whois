@@ -50,8 +50,11 @@ impl Connection {
         if rc != 0 {
             let host = String::from_utf8_lossy(host);
             if rc == libc::EAI_SYSTEM {
-                let error = io::Error::last_os_error();
-                return Err(NetError(format!("getaddrinfo({host}): {error}")));
+                let code = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                return Err(NetError(format!(
+                    "getaddrinfo({host}): {}",
+                    crate::error::strerror(code)
+                )));
             }
             let message = unsafe { CStr::from_ptr(libc::gai_strerror(rc)) };
             return Err(NetError(format!(
@@ -97,7 +100,10 @@ impl Connection {
             }
             None => {
                 let detail = last_error
-                    .map(|error| error.to_string())
+                    .map(|error| match error.raw_os_error() {
+                        Some(code) => crate::error::strerror(code),
+                        None => error.to_string(),
+                    })
                     .unwrap_or_else(|| "no addresses".to_string());
                 Err(NetError(format!("connect: {detail}")))
             }

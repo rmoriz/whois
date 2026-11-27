@@ -38,7 +38,7 @@ fn catalogs() -> &'static HashMap<String, Catalog> {
 /// Calls `setlocale(LC_ALL, "")`, like the C program at startup.
 pub fn set_locale() {
     unsafe {
-        libc::setlocale(libc::LC_ALL, b"\0".as_ptr().cast());
+        libc::setlocale(libc::LC_ALL, c"".as_ptr());
     }
 }
 
@@ -55,15 +55,24 @@ pub fn codeset() -> String {
 
 /// Translates `msgid` using the language selected by the environment.
 pub fn gettext<'a>(msgid: &'a str) -> Cow<'a, str> {
-    gettext_for(&env_language(), msgid)
+    gettext_with_language(language_list().as_deref(), &base_locale(), msgid)
 }
 
 /// Translates `msgid` for an explicit language (mainly for tests).
 pub fn gettext_for<'a>(lang: &str, msgid: &'a str) -> Cow<'a, str> {
-    if is_c_locale(lang) || msgid.is_empty() {
+    gettext_with_language(None, lang, msgid)
+}
+
+/// gettext lookup with an explicit `LANGUAGE` list and base locale.
+pub fn gettext_with_language<'a>(
+    language: Option<&str>,
+    base: &str,
+    msgid: &'a str,
+) -> Cow<'a, str> {
+    if msgid.is_empty() {
         return Cow::Borrowed(msgid);
     }
-    let Some(catalog) = lookup_catalog(lang) else {
+    let Some(catalog) = catalog_for(language, base) else {
         return Cow::Borrowed(msgid);
     };
     match catalog.entries.get(msgid).and_then(|e| e.msgstr.first()) {
@@ -74,16 +83,30 @@ pub fn gettext_for<'a>(lang: &str, msgid: &'a str) -> Cow<'a, str> {
 
 /// Translates a singular/plural message using the environment language.
 pub fn ngettext<'a>(singular: &'a str, plural: &'a str, n: u64) -> Cow<'a, str> {
-    ngettext_for(&env_language(), singular, plural, n)
+    ngettext_with_language(
+        language_list().as_deref(),
+        &base_locale(),
+        singular,
+        plural,
+        n,
+    )
 }
 
 /// Translates a singular/plural message for an explicit language.
 pub fn ngettext_for<'a>(lang: &str, singular: &'a str, plural: &'a str, n: u64) -> Cow<'a, str> {
+    ngettext_with_language(None, lang, singular, plural, n)
+}
+
+/// ngettext lookup with an explicit `LANGUAGE` list and base locale.
+pub fn ngettext_with_language<'a>(
+    language: Option<&str>,
+    base: &str,
+    singular: &'a str,
+    plural: &'a str,
+    n: u64,
+) -> Cow<'a, str> {
     let english = if n == 1 { singular } else { plural };
-    if is_c_locale(lang) {
-        return Cow::Borrowed(english);
-    }
-    let Some(catalog) = lookup_catalog(lang) else {
+    let Some(catalog) = catalog_for(language, base) else {
         return Cow::Borrowed(english);
     };
     let Some(entry) = catalog.entries.get(singular) else {
@@ -119,14 +142,7 @@ fn lookup_catalog(lang: &str) -> Option<&'static Catalog> {
     None
 }
 
-fn env_language() -> String {
-    if let Ok(list) = std::env::var("LANGUAGE") {
-        for part in list.split(':') {
-            if !part.is_empty() {
-                return part.to_string();
-            }
-        }
-    }
+fn base_locale() -> String {
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {
             if !value.is_empty() {
@@ -135,6 +151,30 @@ fn env_language() -> String {
         }
     }
     "C".to_string()
+}
+
+fn language_list() -> Option<String> {
+    std::env::var("LANGUAGE")
+        .ok()
+        .filter(|value| !value.is_empty())
+}
+
+fn catalog_for(language: Option<&str>, base: &str) -> Option<&'static Catalog> {
+    // gettext ignores LANGUAGE when the base locale is C/POSIX.
+    if is_c_locale(base) {
+        return None;
+    }
+    if let Some(list) = language {
+        for part in list.split(':') {
+            if part.is_empty() {
+                continue;
+            }
+            if let Some(catalog) = lookup_catalog(part) {
+                return Some(catalog);
+            }
+        }
+    }
+    lookup_catalog(base)
 }
 
 fn normalize_lang(lang: &str) -> String {

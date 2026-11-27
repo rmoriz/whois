@@ -63,8 +63,15 @@ pub fn run(cli: Cli) -> i32 {
             port: None,
         }
     } else if let Some(server) = config::match_config_file(&query) {
-        let (host, port) = normalize::split_server_port(&server);
-        QueryTarget::Host { host, port }
+        if cli.port.is_some() {
+            QueryTarget::Host {
+                host: server,
+                port: cli.port.clone(),
+            }
+        } else {
+            let (host, port) = normalize::split_server_port(&server);
+            QueryTarget::Host { host, port }
+        }
     } else {
         QueryTarget::Encoded(guess::guess_server(&query))
     };
@@ -85,11 +92,13 @@ fn handle_query_inner(
     loop {
         match target {
             QueryTarget::Host { host, port } => {
+                let port = resolve_port(session, port.as_deref());
                 return run_host(session, &host, port.as_deref(), &query, flags, None);
             }
             QueryTarget::Encoded(encoded) => match encoded {
                 ServerTarget::Host(host) => {
                     let (host, port) = normalize::split_server_port(host.as_bytes());
+                    let port = resolve_port(session, port.as_deref());
                     return run_host(session, &host, port.as_deref(), &query, flags, None);
                 }
                 ServerTarget::Verisign(host) => {
@@ -98,20 +107,29 @@ fn handle_query_inner(
                     }
                     let referral = query_verisign(session, host.as_bytes(), &query);
                     if session.no_recursion {
-                        return 0;
+                        return referral_exit(referral);
                     }
                     return continue_with(session, referral, &query, flags);
                 }
                 ServerTarget::Recursive(host) => {
-                    let (host, port) = normalize::split_server_port(host.as_bytes());
-                    return run_host(
+                    let (host, _) = normalize::split_server_port(host.as_bytes());
+                    if session.verbose {
+                        print_using(&host);
+                    }
+                    // C sends the raw query to a recursive registry server.
+                    let prepared = prepare_query(true, &host, flags, &query, &session.client_tag);
+                    let referral = query_server(
                         session,
                         &host,
-                        port.as_deref(),
-                        &query,
-                        flags,
+                        None,
+                        &prepared.bytes,
+                        prepared.charset,
                         Some(HandlerKind::Recursive),
                     );
+                    if session.no_recursion {
+                        return referral_exit(referral);
+                    }
+                    return continue_with(session, referral, &query, flags);
                 }
                 ServerTarget::Web(url) => {
                     puts(&i18n::gettext(
@@ -140,7 +158,7 @@ fn handle_query_inner(
                     let converted = ipmath::convert_6to4(&query);
                     print_translated(
                         "\nQuerying for the IPv4 endpoint %s of a 6to4 IPv6 address.\n\n",
-                        &[Arg::Str(&String::from_utf8_lossy(&converted))],
+                        &[Arg::Bytes(&converted)],
                     );
                     target = QueryTarget::Encoded(guess::guess_server(&converted));
                     query = converted;
@@ -149,7 +167,7 @@ fn handle_query_inner(
                     let converted = ipmath::convert_teredo(&query);
                     print_translated(
                         "\nQuerying for the IPv4 endpoint %s of a Teredo IPv6 address.\n\n",
-                        &[Arg::Str(&String::from_utf8_lossy(&converted))],
+                        &[Arg::Bytes(&converted)],
                     );
                     target = QueryTarget::Encoded(guess::guess_server(&converted));
                     query = converted;
@@ -183,10 +201,27 @@ fn handle_query_inner(
                         .map(|value| value.as_bytes().to_vec())
                         .unwrap_or_else(|| DEFAULT_SERVER.as_bytes().to_vec());
                     let (host, port) = normalize::split_server_port(&host);
+                    let port = resolve_port(session, port.as_deref());
                     return run_host(session, &host, port.as_deref(), &query, flags, None);
                 }
             },
         }
+    }
+}
+
+/// `-p` applies to the first server; referrals only use their own port when
+/// the target came with one (C drops the CLI port on recursion).
+fn resolve_port(session: &Session, explicit: Option<&[u8]>) -> Option<Vec<u8>> {
+    explicit
+        .map(|port| port.to_vec())
+        .or_else(|| session.port.clone())
+}
+
+fn referral_exit(referral: Option<Vec<u8>>) -> i32 {
+    // C: `if (!server) return 1; if (*server == '\0') return 0;`
+    match referral {
+        None => 1,
+        Some(_) => 0,
     }
 }
 
@@ -200,7 +235,8 @@ fn continue_with(
         None => 1,
         Some(server) if server.is_empty() => 0,
         Some(server) => {
-            let (host, port) = normalize::split_server_port(&server);
+            let (host, embedded_port) = normalize::split_server_port(&server);
+            let port = resolve_port(session, embedded_port.as_deref());
             run_host(session, &host, port.as_deref(), query, flags, None)
         }
     }
@@ -250,10 +286,10 @@ fn run_host(
 
     if !session.no_recursion && !query.contains(&b' ') {
         if let Some(server) = referral {
-            print_translated(
-                "\n\nFound a referral to %s.\n\n",
-                &[Arg::Str(&String::from_utf8_lossy(&server))],
-            );
+            if server.is_empty() {
+                return 0;
+            }
+            print_translated("\n\nFound a referral to %s.\n\n", &[Arg::Bytes(&server)]);
             let (next_host, next_port) = normalize::split_server_port(&server);
             return run_host(
                 session,
@@ -267,6 +303,24 @@ fn run_host(
     }
 
     0
+}
+
+fn prepare_query(
+    raw: bool,
+    host: &[u8],
+    flags: &[u8],
+    query: &[u8],
+    client_tag: &[u8],
+) -> PreparedQuery {
+    if raw {
+        PreparedQuery {
+            bytes: query.to_vec(),
+            charset: None,
+            warning: false,
+        }
+    } else {
+        queryformat(host, flags, query, client_tag)
+    }
 }
 
 fn query_verisign(session: &mut Session, server: &[u8], query: &[u8]) -> Option<Vec<u8>> {
@@ -305,12 +359,12 @@ fn query_server(
     let mut request = query.to_vec();
     request.extend_from_slice(b"\r\n");
     if let Err(error) = connection.write_all(&request) {
-        error::err_quit(&format!("write: {error}"));
+        error::err_sys_io("write", &error);
     }
 
     let mut recoder = charset.map(|spec| {
         Recoder::open(&i18n::codeset(), spec.charset).unwrap_or_else(|error| {
-            error::err_quit(&format!("iconv_open: {error}"));
+            error::err_sys_io("iconv_open", &error);
         })
     });
 
@@ -323,7 +377,7 @@ fn query_server(
         match connection.read_line(&mut line) {
             Ok(false) => break,
             Ok(true) => {}
-            Err(error) => error::err_quit(&format!("fgets: {error}")),
+            Err(error) => error::err_sys_io("fgets", &error),
         }
         let stop = line
             .iter()
@@ -354,23 +408,17 @@ fn query_server(
 }
 
 fn print_using(host: &[u8]) {
-    print_translated(
-        "Using server %s.\n",
-        &[Arg::Str(&String::from_utf8_lossy(host))],
-    );
+    print_translated("Using server %s.\n", &[Arg::Bytes(host)]);
 }
 
 fn print_query(prepared: &PreparedQuery) {
-    print_translated(
-        "Query string: \"%s\"\n\n",
-        &[Arg::Str(&String::from_utf8_lossy(&prepared.bytes))],
-    );
+    print_translated("Query string: \"%s\"\n\n", &[Arg::Bytes(&prepared.bytes)]);
 }
 
 fn print_translated(message: &str, args: &[Arg<'_>]) {
     let translated = i18n::gettext(message);
-    let rendered = printf::format(&translated, args);
-    write_stdout(rendered.as_bytes());
+    let rendered = printf::format_bytes(&translated, args);
+    write_stdout(&rendered);
 }
 
 fn puts(bytes: &str) {
@@ -383,4 +431,28 @@ fn write_stdout(bytes: &[u8]) {
     let mut handle = stdout.lock();
     let _ = handle.write_all(bytes);
     let _ = handle.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{prepare_query, referral_exit};
+
+    #[test]
+    fn recursive_queries_are_sent_raw() {
+        assert_eq!(
+            prepare_query(true, b"whois.nic.me", b"-B", b"example.me", b"Md5.6.6").bytes,
+            b"example.me".to_vec()
+        );
+    }
+
+    #[test]
+    fn no_recursion_without_referral_exits_one() {
+        assert_eq!(referral_exit(None), 1);
+    }
+
+    #[test]
+    fn no_recursion_with_referral_exits_zero() {
+        assert_eq!(referral_exit(Some(Vec::new())), 0);
+        assert_eq!(referral_exit(Some(b"whois.example".to_vec())), 0);
+    }
 }

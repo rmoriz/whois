@@ -8,8 +8,10 @@ use crate::whois::referral::ReferralTracker;
 pub struct Session {
     pub verbose: bool,
     pub no_recursion: bool,
-    pub client_tag: String,
+    pub client_tag: Vec<u8>,
     pub hide_enabled: bool,
+    /// Port from `-p`; applies to the first (and referral) server like in C.
+    pub port: Option<Vec<u8>>,
     pub referral: ReferralTracker,
 }
 
@@ -20,6 +22,7 @@ impl Session {
             no_recursion: cli.no_recursion,
             client_tag: cli.client_tag.clone(),
             hide_enabled: cli.hide_discl,
+            port: cli.port.clone(),
             referral: ReferralTracker::new(),
         }
     }

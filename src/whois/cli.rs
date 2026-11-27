@@ -29,7 +29,7 @@ pub struct Cli {
     pub verbose: bool,
     pub no_recursion: bool,
     pub hide_discl: bool,
-    pub client_tag: String,
+    pub client_tag: Vec<u8>,
     pub mode: QueryMode,
 }
 
@@ -244,7 +244,7 @@ pub fn parse_from(argv: Vec<OsString>) -> Cli {
         verbose: false,
         no_recursion: false,
         hide_discl: false,
-        client_tag: crate::IDSTRING.to_string(),
+        client_tag: crate::IDSTRING.as_bytes().to_vec(),
         mode: QueryMode::Whois,
     };
 
@@ -321,7 +321,7 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
         }
         code if code == b'V' as i32 => {
             if let Some(arg) = &option.arg {
-                cli.client_tag = arg.to_string_lossy().into_owned();
+                cli.client_tag = arg.as_bytes().to_vec();
             }
         }
         code if code == b'H' as i32 => cli.hide_discl = true,

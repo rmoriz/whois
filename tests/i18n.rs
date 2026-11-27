@@ -44,3 +44,28 @@ fn printf_subset() {
         "x: -2 (z) %"
     );
 }
+
+#[test]
+fn language_is_ignored_for_c_locale() {
+    assert_eq!(
+        whois::i18n::gettext_with_language(Some("de"), "C", "Using server %s.\n"),
+        "Using server %s.\n"
+    );
+}
+
+#[test]
+fn language_list_falls_through_missing_catalogs() {
+    assert_eq!(
+        whois::i18n::gettext_with_language(Some("xx:de"), "de_DE.UTF-8", "Using server %s.\n"),
+        "Server %s wird benutzt.\n"
+    );
+}
+
+#[test]
+fn format_bytes_preserves_raw_bytes() {
+    use whois::printf::{format_bytes, Arg};
+    assert_eq!(
+        format_bytes("%s", &[Arg::Bytes(b"caf\xe9")]),
+        b"caf\xe9".to_vec()
+    );
+}

@@ -62,3 +62,29 @@ fn stdin_password_fd() {
         out.status
     );
 }
+
+#[test]
+fn invalid_method_stderr_is_exact() {
+    let out = bin().args(["-m", "nope", "x"]).output().unwrap();
+    assert_eq!(out.stderr, b"Invalid method 'nope'.\n");
+}
+
+#[test]
+fn empty_password_fd_is_zero() {
+    use std::io::Write;
+    let mut child = bin()
+        .args(["--password-fd=", "-m", "md5crypt", "-S", "abcdefgh"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"secret\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("$1$abcdefgh$"));
+}
