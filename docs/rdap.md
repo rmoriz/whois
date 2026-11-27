@@ -70,6 +70,12 @@ whois --whois example.de         # WHOIS erzwingen (auch wenn Default RDAP wäre
 
 ### Per-TLD-Default
 
+`--rdap` nutzt zuerst `data/rdap_defaults`, danach den eingebetteten
+IANA-Bootstrap-Snapshot `data/rdap_bootstrap.tsv`. Der Snapshot wird mit
+`scripts/update-rdap-bootstrap.sh` aktualisiert. TLDs, die dort (noch) fehlen —
+aktuell z. B. `.de`, obwohl DENIC RDAP betreibt — brauchen `-h` oder einen
+Eintrag in der Default-Tabelle.
+
 `data/rdap_defaults` ist eine opt-in-Tabelle `tld<TAB>base-url`, die beim Build
 zu einer Lookup-Tabelle kompiliert wird:
 

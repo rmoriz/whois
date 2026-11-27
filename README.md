@@ -74,7 +74,8 @@ sind überschreibbar.
 ## Status
 
 Port von whois 5.6.6. RDAP ist als zusätzlicher Modus verfügbar
-(`whois --rdap example.de`, `--whois` erzwingt WHOIS). Per-TLD-Defaults
+(`whois --rdap example.de`, `--whois` erzwingt WHOIS; der IANA-Bootstrap ist
+eingebettet). Per-TLD-Defaults
 stehen in `data/rdap_defaults` und sind standardmäßig leer. Details,
 Bootstrap-Abfrage und Grenzen: [docs/rdap.md](docs/rdap.md),
 `scripts/rdap-tlds.sh`.

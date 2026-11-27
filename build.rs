@@ -355,6 +355,16 @@ fn generate_tables(out_dir: &std::path::Path) {
     }
     out.push_str("];\n\n");
 
+    out.push_str("pub static RDAP_BOOTSTRAP: &[(&str, &str)] = &[\n");
+    for line in clean_lines("data/rdap_bootstrap.tsv") {
+        let (tld, base) = line
+            .split_once(char::is_whitespace)
+            .unwrap_or_else(|| panic!("rdap_bootstrap.tsv: cannot parse {line:?}"));
+        let tld = tld.strip_prefix('.').unwrap_or(tld);
+        writeln!(out, "    ({tld:?}, {base:?}),").unwrap();
+    }
+    out.push_str("];\n\n");
+
     out.push_str("pub static SERVERS_CHARSET: &[CharsetSpec] = &[\n");
     for line in clean_lines("data/servers_charset_list") {
         let (name, charset, options) = split3(&line);

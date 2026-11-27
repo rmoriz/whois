@@ -5,9 +5,22 @@ use crate::whois::target;
 use crate::whois::text;
 use std::io::Write;
 
-/// Returns the configured RDAP base URL for a normalized query.
+/// Returns the opt-in RDAP base URL for a normalized query.
 pub fn base_for(query: &[u8]) -> Option<&'static str> {
-    lookup_in(target::rdap_defaults(), query)
+    lookup_base_in(target::rdap_defaults(), query)
+}
+
+/// Returns the IANA bootstrap base URL for a normalized query.
+pub fn bootstrap_for(query: &[u8]) -> Option<&'static str> {
+    lookup_base_in(target::rdap_bootstrap(), query)
+}
+
+pub fn lookup_base_in<'a>(table: &'a [(&'a str, &'a str)], query: &[u8]) -> Option<&'a str> {
+    lookup_in(table, query).map(first_url)
+}
+
+fn first_url(base: &str) -> &str {
+    base.split(',').next().unwrap_or(base).trim()
 }
 
 pub fn lookup_in<'a>(table: &'a [(&'a str, &'a str)], query: &[u8]) -> Option<&'a str> {

@@ -57,10 +57,12 @@ pub fn run(cli: Cli) -> i32 {
         &query,
         config_match.is_some(),
         target::rdap_defaults(),
+        target::rdap_bootstrap(),
     ) {
         Some(Some(base)) => return rdap::run(&base, &query, cli.verbose),
         Some(None) => {
             eprintln!("rdap: no RDAP server known for this query");
+            eprintln!("hint: use -h BASE_URL or add the TLD to data/rdap_defaults");
             return 1;
         }
         None => {}
@@ -238,7 +240,8 @@ fn select_rdap(
     cli: &Cli,
     query: &[u8],
     has_config_match: bool,
-    table: &'static [(&'static str, &'static str)],
+    defaults: &'static [(&'static str, &'static str)],
+    bootstrap: &'static [(&'static str, &'static str)],
 ) -> Option<Option<String>> {
     if cli.mode == Some(QueryMode::Rdap) {
         let base = cli
@@ -246,7 +249,8 @@ fn select_rdap(
             .as_ref()
             .filter(|server| server.first().is_some_and(|byte| *byte >= b' '))
             .map(|server| String::from_utf8_lossy(server).into_owned())
-            .or_else(|| rdap::lookup_in(table, query).map(str::to_string));
+            .or_else(|| rdap::lookup_base_in(defaults, query).map(str::to_string))
+            .or_else(|| rdap::lookup_base_in(bootstrap, query).map(str::to_string));
         return Some(base);
     }
     if cli.mode == Some(QueryMode::Whois)
@@ -257,7 +261,7 @@ fn select_rdap(
     {
         return None;
     }
-    rdap::lookup_in(table, query).map(|base| Some(base.to_string()))
+    rdap::lookup_base_in(defaults, query).map(|base| Some(base.to_string()))
 }
 
 /// `-p` applies to the first server; referrals only use their own port when
@@ -490,6 +494,7 @@ mod tests {
     use crate::whois::cli::{Cli, QueryMode};
 
     const TABLE: &[(&str, &str)] = &[("de", "https://rdap.example/")];
+    const BOOTSTRAP: &[(&str, &str)] = &[("com", "https://rdap.example/com/")];
 
     fn cli(mode: Option<QueryMode>) -> Cli {
         Cli {
@@ -509,38 +514,95 @@ mod tests {
     #[test]
     fn per_tld_default_selects_rdap() {
         assert_eq!(
-            select_rdap(&cli(None), b"example.de", false, TABLE),
+            select_rdap(&cli(None), b"example.de", false, TABLE, BOOTSTRAP),
             Some(Some("https://rdap.example/".to_string()))
         );
-        assert_eq!(select_rdap(&cli(None), b"example.org", false, TABLE), None);
+        assert_eq!(
+            select_rdap(&cli(None), b"example.org", false, TABLE, BOOTSTRAP),
+            None
+        );
     }
 
     #[test]
     fn explicit_whois_inputs_win_over_the_default() {
         let mut explicit = cli(None);
         explicit.server = Some(b"whois.example".to_vec());
-        assert_eq!(select_rdap(&explicit, b"example.de", false, TABLE), None);
-        assert_eq!(select_rdap(&cli(None), b"example.de", true, TABLE), None);
         assert_eq!(
-            select_rdap(&cli(Some(QueryMode::Whois)), b"example.de", false, TABLE),
+            select_rdap(&explicit, b"example.de", false, TABLE, BOOTSTRAP),
             None
+        );
+        assert_eq!(
+            select_rdap(&cli(None), b"example.de", true, TABLE, BOOTSTRAP),
+            None
+        );
+        assert_eq!(
+            select_rdap(
+                &cli(Some(QueryMode::Whois)),
+                b"example.de",
+                false,
+                TABLE,
+                BOOTSTRAP
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn explicit_rdap_falls_back_to_the_iana_bootstrap() {
+        assert_eq!(
+            select_rdap(
+                &cli(Some(QueryMode::Rdap)),
+                b"example.com",
+                false,
+                TABLE,
+                BOOTSTRAP
+            ),
+            Some(Some("https://rdap.example/com/".to_string()))
+        );
+        // Bootstrap-only entries do not change the default mode.
+        assert_eq!(
+            select_rdap(&cli(None), b"example.com", false, TABLE, BOOTSTRAP),
+            None
+        );
+        // Opt-in defaults win over the bootstrap.
+        assert_eq!(
+            select_rdap(
+                &cli(Some(QueryMode::Rdap)),
+                b"example.de",
+                false,
+                TABLE,
+                BOOTSTRAP
+            ),
+            Some(Some("https://rdap.example/".to_string()))
         );
     }
 
     #[test]
     fn explicit_rdap_uses_host_as_base_or_fails() {
         assert_eq!(
-            select_rdap(&cli(Some(QueryMode::Rdap)), b"example.de", false, TABLE),
+            select_rdap(
+                &cli(Some(QueryMode::Rdap)),
+                b"example.de",
+                false,
+                TABLE,
+                BOOTSTRAP
+            ),
             Some(Some("https://rdap.example/".to_string()))
         );
         assert_eq!(
-            select_rdap(&cli(Some(QueryMode::Rdap)), b"example.org", false, TABLE),
+            select_rdap(
+                &cli(Some(QueryMode::Rdap)),
+                b"example.org",
+                false,
+                TABLE,
+                BOOTSTRAP
+            ),
             Some(None)
         );
         let mut custom = cli(Some(QueryMode::Rdap));
         custom.server = Some(b"http://127.0.0.1:8080".to_vec());
         assert_eq!(
-            select_rdap(&custom, b"example.org", false, TABLE),
+            select_rdap(&custom, b"example.org", false, TABLE, BOOTSTRAP),
             Some(Some("http://127.0.0.1:8080".to_string()))
         );
     }
