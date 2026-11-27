@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+use std::process::{Command, Stdio};
+
+fn bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_mkpasswd"))
+}
+
+#[test]
+fn deterministic_md5crypt() {
+    let out = bin()
+        .args(["-m", "md5crypt", "-S", "abcdefgh", "secret"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "$1$abcdefgh$cHJi5PXp/ki/ktXzqlk6I1\n".to_string()
+    );
+}
+
+#[test]
+fn five_is_md5crypt() {
+    let a = bin()
+        .args(["-5", "-S", "abcdefgh", "secret"])
+        .output()
+        .unwrap();
+    let b = bin()
+        .args(["-m", "md5crypt", "-S", "abcdefgh", "secret"])
+        .output()
+        .unwrap();
+    assert_eq!(a.stdout, b.stdout);
+}
+
+#[test]
+fn invalid_method_exits_1() {
+    let out = bin().args(["-m", "nope", "x"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Invalid method"));
+}
+
+#[test]
+fn stdin_password_fd() {
+    use std::io::Write;
+    let mut child = bin()
+        .args(["-s", "-m", "md5crypt", "-S", "abcdefgh"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"secret\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("$1$abcdefgh$"), "stdout={:?} stderr={:?} status={:?}", out.stdout, out.stderr, out.status);
+}
