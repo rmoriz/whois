@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! `crypt(3)` backends: libxcrypt when available, `pwhash` otherwise.
+
+#[cfg(have_libxcrypt)]
+mod backend {
+    use std::ffi::{CStr, CString};
+    use std::os::raw::{c_char, c_int, c_ulong, c_void};
+
+    extern "C" {
+        fn crypt(key: *const c_char, salt: *const c_char) -> *mut c_char;
+        fn crypt_gensalt(
+            prefix: *const c_char,
+            count: c_ulong,
+            rbytes: *const c_char,
+            nrbytes: c_int,
+        ) -> *mut c_char;
+    }
+
+    pub fn crypt(password: &[u8], salt: &str) -> Option<String> {
+        let password = CString::new(password).ok()?;
+        let salt = CString::new(salt).ok()?;
+        let result = unsafe { crypt(password.as_ptr(), salt.as_ptr()) };
+        if result.is_null() {
+            return None;
+        }
+        let bytes = unsafe { CStr::from_ptr(result) }.to_bytes();
+        if bytes.first() == Some(&b'*') {
+            return None;
+        }
+        Some(String::from_utf8_lossy(bytes).into_owned())
+    }
+
+    pub fn gensalt(prefix: Option<&str>, rounds: u32, entropy: &[u8; 64]) -> Option<String> {
+        let prefix = match prefix {
+            Some(prefix) => Some(CString::new(prefix).ok()?),
+            None => None,
+        };
+        let result = unsafe {
+            crypt_gensalt(
+                prefix
+                    .as_ref()
+                    .map(|value| value.as_ptr())
+                    .unwrap_or(std::ptr::null()),
+                rounds as c_ulong,
+                entropy.as_ptr() as *const c_char,
+                entropy.len() as c_int,
+            )
+        };
+        if result.is_null() {
+            return None;
+        }
+        let bytes = unsafe { CStr::from_ptr(result) }.to_bytes().to_vec();
+        unsafe {
+            libc::free(result as *mut c_void);
+        }
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
+#[cfg(not(have_libxcrypt))]
+mod backend {
+    pub fn crypt(password: &[u8], salt: &str) -> Option<String> {
+        pwhash::unix::crypt(password, salt).ok()
+    }
+
+    pub fn gensalt(_prefix: Option<&str>, _rounds: u32, _entropy: &[u8; 64]) -> Option<String> {
+        None
+    }
+}
+
+pub use backend::{crypt, gensalt};
