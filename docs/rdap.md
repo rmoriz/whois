@@ -74,6 +74,8 @@ whois --whois example.de         # WHOIS erzwingen (auch wenn Default RDAP wäre
   `--json` liefert stattdessen den unveränderten JSON-Body (für Skripte).
   HTTP-Fehler gehen mit Status 1 auf stderr, Netzwerk-/TLS-Fehler mit Status 2.
 - Es gibt keinen automatischen Fallback auf WHOIS.
+- Jede RDAP-Anfrage sendet `Accept: application/rdap+json` und
+  `User-Agent: whois-rmoriz/<version> (+https://github.com/rmoriz/whois)`.
 
 ### Per-TLD-Default
 

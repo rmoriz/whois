@@ -59,6 +59,17 @@ fn rdap_queries_domain_and_prints_json() {
         request.starts_with("GET /domain/example.de HTTP/1.1"),
         "unexpected request: {request}"
     );
+    assert!(
+        request.contains("Accept: application/rdap+json"),
+        "missing Accept header: {request}"
+    );
+    assert!(
+        request.contains(&format!(
+            "User-Agent: whois-rmoriz/{} (+https://github.com/rmoriz/whois)",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "missing User-Agent: {request}"
+    );
 }
 
 #[test]

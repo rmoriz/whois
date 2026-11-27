@@ -52,6 +52,14 @@ pub fn run(base: &str, domain: &[u8], verbose: bool, raw_json: bool) -> i32 {
     }
 
     match minreq::get(&url)
+        .with_header("Accept", "application/rdap+json")
+        .with_header(
+            "User-Agent",
+            format!(
+                "whois-rmoriz/{} (+https://github.com/rmoriz/whois)",
+                env!("CARGO_PKG_VERSION")
+            ),
+        )
         .with_timeout(30)
         .with_max_redirects(5)
         .send()
