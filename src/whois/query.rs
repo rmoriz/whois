@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Query orchestration, ported from `handle_query()` and the query helpers.
+
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+
+use crate::error;
+use crate::i18n;
+use crate::printf::{self, Arg};
+use crate::whois::cli::{self, Cli};
+use crate::whois::config;
+use crate::whois::guess;
+use crate::whois::hide::DisclaimerFilter;
+use crate::whois::ipmath;
+use crate::whois::net::{self, Connection};
+use crate::whois::normalize;
+use crate::whois::queryformat::{queryformat, PreparedQuery};
+use crate::whois::recode::Recoder;
+use crate::whois::referral::{self, HandlerKind};
+use crate::whois::session::Session;
+use crate::whois::target::{CharsetSpec, ServerTarget};
+
+const DEFAULT_SERVER: &str = "whois.arin.net";
+const IANA_SERVER: &[u8] = b"whois.iana.org";
+
+#[derive(Debug)]
+pub enum QueryTarget {
+    Encoded(ServerTarget),
+    Host {
+        host: Vec<u8>,
+        port: Option<Vec<u8>>,
+    },
+}
+
+pub fn run_from_env() -> i32 {
+    i18n::set_locale();
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let cli = cli::parse_from(argv);
+    run(cli)
+}
+
+pub fn run(cli: Cli) -> i32 {
+    net::install_signal_handlers();
+    let mut session = Session::new(&cli);
+    let query = cli.query.clone();
+    let flags = &cli.flags;
+
+    let target = if let Some(server) = cli.server.clone() {
+        if server == [0x0e] {
+            QueryTarget::Encoded(ServerTarget::Iana)
+        } else if cli.port.is_some() {
+            QueryTarget::Host {
+                host: server,
+                port: cli.port.clone(),
+            }
+        } else {
+            let (host, port) = normalize::split_server_port(&server);
+            QueryTarget::Host { host, port }
+        }
+    } else if query.is_empty() || !flags.is_empty() {
+        QueryTarget::Host {
+            host: b"whois.ripe.net".to_vec(),
+            port: None,
+        }
+    } else if let Some(server) = config::match_config_file(&query) {
+        let (host, port) = normalize::split_server_port(&server);
+        QueryTarget::Host { host, port }
+    } else {
+        QueryTarget::Encoded(guess::guess_server(&query))
+    };
+
+    handle_query_inner(&mut session, target, query, flags)
+}
+
+pub fn handle_query(session: &mut Session, target: QueryTarget, query: &[u8], flags: &[u8]) -> i32 {
+    handle_query_inner(session, target, query.to_vec(), flags)
+}
+
+fn handle_query_inner(
+    session: &mut Session,
+    mut target: QueryTarget,
+    mut query: Vec<u8>,
+    flags: &[u8],
+) -> i32 {
+    loop {
+        match target {
+            QueryTarget::Host { host, port } => {
+                return run_host(session, &host, port.as_deref(), &query, flags, None);
+            }
+            QueryTarget::Encoded(encoded) => match encoded {
+                ServerTarget::Host(host) => {
+                    let (host, port) = normalize::split_server_port(host.as_bytes());
+                    return run_host(session, &host, port.as_deref(), &query, flags, None);
+                }
+                ServerTarget::Verisign(host) => {
+                    if session.verbose {
+                        print_using(host.as_bytes());
+                    }
+                    let referral = query_verisign(session, host.as_bytes(), &query);
+                    if session.no_recursion {
+                        return 0;
+                    }
+                    return continue_with(session, referral, &query, flags);
+                }
+                ServerTarget::Recursive(host) => {
+                    let (host, port) = normalize::split_server_port(host.as_bytes());
+                    return run_host(
+                        session,
+                        &host,
+                        port.as_deref(),
+                        &query,
+                        flags,
+                        Some(HandlerKind::Recursive),
+                    );
+                }
+                ServerTarget::Web(url) => {
+                    puts(&i18n::gettext(
+                        "This TLD has no whois server, but you can access the whois database at",
+                    ));
+                    puts(url);
+                    return 1;
+                }
+                ServerTarget::NoServer => {
+                    puts(&i18n::gettext("This TLD has no whois server."));
+                    return 1;
+                }
+                ServerTarget::UnknownObject => {
+                    puts(&i18n::gettext(
+                        "No whois server is known for this kind of object.",
+                    ));
+                    return 1;
+                }
+                ServerTarget::UnknownAllocation => {
+                    puts(&i18n::gettext(
+                        "Unknown AS number or IP network. Please upgrade this program.",
+                    ));
+                    return 1;
+                }
+                ServerTarget::SixToFour => {
+                    let converted = ipmath::convert_6to4(&query);
+                    print_translated(
+                        "\nQuerying for the IPv4 endpoint %s of a 6to4 IPv6 address.\n\n",
+                        &[Arg::Str(&String::from_utf8_lossy(&converted))],
+                    );
+                    target = QueryTarget::Encoded(guess::guess_server(&converted));
+                    query = converted;
+                }
+                ServerTarget::Teredo => {
+                    let converted = ipmath::convert_teredo(&query);
+                    print_translated(
+                        "\nQuerying for the IPv4 endpoint %s of a Teredo IPv6 address.\n\n",
+                        &[Arg::Str(&String::from_utf8_lossy(&converted))],
+                    );
+                    target = QueryTarget::Encoded(guess::guess_server(&converted));
+                    query = converted;
+                }
+                ServerTarget::InAddrArpa => {
+                    let converted = ipmath::convert_inaddr(&query);
+                    target = QueryTarget::Encoded(guess::guess_server(&converted));
+                    query = converted;
+                }
+                ServerTarget::Ip6Arpa => {
+                    let converted = ipmath::convert_in6arpa(&query);
+                    target = QueryTarget::Encoded(guess::guess_server(&converted));
+                    query = converted;
+                }
+                ServerTarget::Iana => {
+                    if session.verbose {
+                        print_using(IANA_SERVER);
+                    }
+                    let referral = query_server(
+                        session,
+                        IANA_SERVER,
+                        None,
+                        &query,
+                        None,
+                        Some(HandlerKind::Iana),
+                    );
+                    return continue_with(session, referral, &query, flags);
+                }
+                ServerTarget::Default => {
+                    let host = std::env::var_os("WHOIS_SERVER")
+                        .map(|value| value.as_bytes().to_vec())
+                        .unwrap_or_else(|| DEFAULT_SERVER.as_bytes().to_vec());
+                    let (host, port) = normalize::split_server_port(&host);
+                    return run_host(session, &host, port.as_deref(), &query, flags, None);
+                }
+            },
+        }
+    }
+}
+
+fn continue_with(
+    session: &mut Session,
+    referral: Option<Vec<u8>>,
+    query: &[u8],
+    flags: &[u8],
+) -> i32 {
+    match referral {
+        None => 1,
+        Some(server) if server.is_empty() => 0,
+        Some(server) => {
+            let (host, port) = normalize::split_server_port(&server);
+            run_host(session, &host, port.as_deref(), query, flags, None)
+        }
+    }
+}
+
+fn run_host(
+    session: &mut Session,
+    host: &[u8],
+    port: Option<&[u8]>,
+    query: &[u8],
+    flags: &[u8],
+    kind: Option<HandlerKind>,
+) -> i32 {
+    let host = if host.is_empty() {
+        std::env::var_os("WHOIS_SERVER")
+            .map(|value| value.as_bytes().to_vec())
+            .unwrap_or_else(|| DEFAULT_SERVER.as_bytes().to_vec())
+    } else {
+        host.to_vec()
+    };
+    let (host, port) = if port.is_some() {
+        (host, port.map(|value| value.to_vec()))
+    } else {
+        let (host, port) = normalize::split_server_port(&host);
+        (host, port)
+    };
+
+    let prepared = queryformat(&host, flags, query, &session.client_tag);
+    if prepared.warning {
+        puts(&i18n::gettext(
+            "Warning: RIPE flags used with a traditional server.",
+        ));
+    }
+    if session.verbose {
+        print_using(&host);
+        print_query(&prepared);
+    }
+
+    let referral = query_server(
+        session,
+        &host,
+        port.as_deref(),
+        &prepared.bytes,
+        prepared.charset,
+        kind,
+    );
+
+    if !session.no_recursion && !query.contains(&b' ') {
+        if let Some(server) = referral {
+            print_translated(
+                "\n\nFound a referral to %s.\n\n",
+                &[Arg::Str(&String::from_utf8_lossy(&server))],
+            );
+            let (next_host, next_port) = normalize::split_server_port(&server);
+            return run_host(
+                session,
+                &next_host,
+                next_port.as_deref(),
+                query,
+                flags,
+                None,
+            );
+        }
+    }
+
+    0
+}
+
+fn query_verisign(session: &mut Session, server: &[u8], query: &[u8]) -> Option<Vec<u8>> {
+    let dots = query.iter().filter(|&&byte| byte == b'.').count();
+    let special = query
+        .iter()
+        .any(|&byte| byte == b'=' || byte == b'~' || byte == b' ');
+    let mut temp = Vec::new();
+    if dots == 1 && !special {
+        temp.extend_from_slice(b"domain ");
+    }
+    temp.extend_from_slice(query);
+    query_server(
+        session,
+        server,
+        None,
+        &temp,
+        None,
+        Some(HandlerKind::Verisign),
+    )
+}
+
+fn query_server(
+    session: &mut Session,
+    host: &[u8],
+    port: Option<&[u8]>,
+    query: &[u8],
+    charset: Option<CharsetSpec>,
+    kind: Option<HandlerKind>,
+) -> Option<Vec<u8>> {
+    let mut connection = match Connection::open(host, port) {
+        Ok(connection) => connection,
+        Err(error) => error::err_quit(&error.to_string()),
+    };
+
+    let mut request = query.to_vec();
+    request.extend_from_slice(b"\r\n");
+    if let Err(error) = connection.write_all(&request) {
+        error::err_quit(&format!("write: {error}"));
+    }
+
+    let mut recoder = charset.map(|spec| {
+        Recoder::open(&i18n::codeset(), spec.charset).unwrap_or_else(|error| {
+            error::err_quit(&format!("iconv_open: {error}"));
+        })
+    });
+
+    let mut hide = DisclaimerFilter::new(session.hide_enabled);
+    let kind = kind.or_else(|| referral::handler_for_host(host));
+    let mut scan = session.referral.scan(kind);
+
+    loop {
+        let mut line = Vec::new();
+        match connection.read_line(&mut line) {
+            Ok(false) => break,
+            Ok(true) => {}
+            Err(error) => error::err_quit(&format!("fgets: {error}")),
+        }
+        let stop = line
+            .iter()
+            .position(|&byte| byte == b'\r' || byte == b'\n')
+            .unwrap_or(line.len());
+        line.truncate(stop);
+
+        scan.feed(&line);
+        if hide.hide_line(&line) {
+            continue;
+        }
+
+        let rendered = match recoder.as_mut() {
+            Some(recoder) => recoder.recode(&line),
+            None => line,
+        };
+        write_stdout(&rendered);
+        write_stdout(b"\n");
+    }
+
+    if !hide.verified() {
+        error::err_quit(&i18n::gettext(
+            "Catastrophic error: disclaimer text has been changed.\nPlease upgrade this program.\n",
+        ));
+    }
+
+    scan.finish(host)
+}
+
+fn print_using(host: &[u8]) {
+    print_translated(
+        "Using server %s.\n",
+        &[Arg::Str(&String::from_utf8_lossy(host))],
+    );
+}
+
+fn print_query(prepared: &PreparedQuery) {
+    print_translated(
+        "Query string: \"%s\"\n\n",
+        &[Arg::Str(&String::from_utf8_lossy(&prepared.bytes))],
+    );
+}
+
+fn print_translated(message: &str, args: &[Arg<'_>]) {
+    let translated = i18n::gettext(message);
+    let rendered = printf::format(&translated, args);
+    write_stdout(rendered.as_bytes());
+}
+
+fn puts(bytes: &str) {
+    write_stdout(bytes.as_bytes());
+    write_stdout(b"\n");
+}
+
+fn write_stdout(bytes: &[u8]) {
+    let stdout = std::io::stdout();
+    let mut handle = stdout.lock();
+    let _ = handle.write_all(bytes);
+    let _ = handle.flush();
+}

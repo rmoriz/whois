@@ -21,6 +21,7 @@ impl fmt::Display for NetError {
 
 pub struct Connection {
     fd: RawFd,
+    pending: Vec<u8>,
 }
 
 impl Connection {
@@ -91,7 +92,7 @@ impl Connection {
         match connected {
             Some(fd) => {
                 SOCKFD.store(fd, Ordering::SeqCst);
-                Ok(Self { fd })
+                Ok(Self { fd, pending: Vec::new() })
             }
             None => {
                 let detail = last_error
@@ -131,13 +132,17 @@ impl Connection {
         out.clear();
         let mut chunk = [0u8; 512];
         loop {
-            if out.len() >= 1999 {
+            if let Some(newline) = self.pending.iter().position(|&byte| byte == b'\n') {
+                let take = (newline + 1).min(1999);
+                out.extend(self.pending.drain(..take));
                 return Ok(true);
             }
-            let want = (1999 - out.len()).min(chunk.len());
-            let read = unsafe {
-                libc::read(self.fd, chunk.as_mut_ptr().cast(), want)
-            };
+            if self.pending.len() >= 1999 {
+                out.extend(self.pending.drain(..1999));
+                return Ok(true);
+            }
+
+            let read = unsafe { libc::read(self.fd, chunk.as_mut_ptr().cast(), chunk.len()) };
             if read < 0 {
                 let error = io::Error::last_os_error();
                 if error.kind() == io::ErrorKind::Interrupted {
@@ -146,14 +151,14 @@ impl Connection {
                 return Err(error);
             }
             if read == 0 {
-                return Ok(!out.is_empty());
-            }
-            let bytes = &chunk[..read as usize];
-            if let Some(newline) = bytes.iter().position(|&byte| byte == b'\n') {
-                out.extend_from_slice(&bytes[..=newline]);
+                if self.pending.is_empty() {
+                    return Ok(false);
+                }
+                let take = self.pending.len().min(1999);
+                out.extend(self.pending.drain(..take));
                 return Ok(true);
             }
-            out.extend_from_slice(bytes);
+            self.pending.extend_from_slice(&chunk[..read as usize]);
         }
     }
 }

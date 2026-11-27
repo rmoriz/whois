@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+pub mod cli;
 pub mod config;
 pub mod guess;
 pub mod hide;
 pub mod ipmath;
 pub mod net;
 pub mod normalize;
+pub mod query;
 pub mod queryformat;
 pub mod recode;
+pub mod session;
 pub mod referral;
 pub mod tables;
 pub mod target;

@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The `whois` command line, ported from `main()` in `whois.c`.
+
+use std::ffi::OsString;
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+
+use crate::getopt::{self, HasArg, OptDef, ParsedOpt};
+use crate::i18n;
+use crate::printf::{self, Arg};
+use crate::whois::normalize;
+
+const RIPEFLAGS: &[u8] = b"abBcdFGKlLmMrRx";
+const RIPEFLAGSP: &[u8] = b"gisTtvq";
+const BUG_ADDRESS: &str = "<md+whois@linux.it>";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryMode {
+    Whois,
+}
+
+#[derive(Debug)]
+pub struct Cli {
+    pub server: Option<Vec<u8>>,
+    pub port: Option<Vec<u8>>,
+    pub query: Vec<u8>,
+    pub flags: Vec<u8>,
+    pub nopar: bool,
+    pub verbose: bool,
+    pub no_recursion: bool,
+    pub hide_discl: bool,
+    pub client_tag: String,
+    pub mode: QueryMode,
+}
+
+static LONGOPTS: &[OptDef] = &[
+    OptDef { name: "version", has_arg: HasArg::No, val: 1 },
+    OptDef { name: "verbose", has_arg: HasArg::No, val: 2 },
+    OptDef { name: "help", has_arg: HasArg::No, val: 3 },
+    OptDef { name: "no-recursion", has_arg: HasArg::No, val: 4 },
+    OptDef { name: "server", has_arg: HasArg::Required, val: b'h' as i32 },
+    OptDef { name: "host", has_arg: HasArg::Required, val: b'h' as i32 },
+    OptDef { name: "port", has_arg: HasArg::Required, val: b'p' as i32 },
+    OptDef { name: "exact", has_arg: HasArg::Required, val: b'x' as i32 },
+    OptDef { name: "all-more", has_arg: HasArg::Required, val: b'M' as i32 },
+    OptDef { name: "one-more", has_arg: HasArg::Required, val: b'm' as i32 },
+    OptDef { name: "all-less", has_arg: HasArg::Required, val: b'L' as i32 },
+    OptDef { name: "one-less", has_arg: HasArg::Required, val: b'l' as i32 },
+    OptDef { name: "reverse-domain", has_arg: HasArg::Required, val: b'd' as i32 },
+    OptDef { name: "irt", has_arg: HasArg::Required, val: b'c' as i32 },
+    OptDef { name: "abuse-contact", has_arg: HasArg::No, val: b'b' as i32 },
+    OptDef { name: "brief", has_arg: HasArg::No, val: b'F' as i32 },
+    OptDef { name: "primary-keys", has_arg: HasArg::No, val: b'K' as i32 },
+    OptDef { name: "persistent-connection", has_arg: HasArg::No, val: b'k' as i32 },
+    OptDef { name: "no-referenced", has_arg: HasArg::No, val: b'r' as i32 },
+    OptDef { name: "no-filtering", has_arg: HasArg::No, val: b'B' as i32 },
+    OptDef { name: "no-grouping", has_arg: HasArg::No, val: b'G' as i32 },
+    OptDef { name: "select-types", has_arg: HasArg::Required, val: b'T' as i32 },
+    OptDef { name: "all-sources", has_arg: HasArg::No, val: b'a' as i32 },
+    OptDef { name: "sources", has_arg: HasArg::Required, val: b's' as i32 },
+    OptDef { name: "types", has_arg: HasArg::No, val: 12 },
+    OptDef { name: "ripe-version", has_arg: HasArg::No, val: 12 },
+    OptDef { name: "list-sources", has_arg: HasArg::No, val: 12 },
+    OptDef { name: "template", has_arg: HasArg::Required, val: b't' as i32 },
+    OptDef { name: "ripe-verbose", has_arg: HasArg::Required, val: b'v' as i32 },
+    OptDef { name: "list-versions", has_arg: HasArg::No, val: 10 },
+    OptDef { name: "diff-versions", has_arg: HasArg::Required, val: 11 },
+    OptDef { name: "show-version", has_arg: HasArg::Required, val: 11 },
+    OptDef { name: "resource", has_arg: HasArg::No, val: 10 },
+    OptDef { name: "show-personal", has_arg: HasArg::No, val: 10 },
+    OptDef { name: "no-personal", has_arg: HasArg::No, val: 10 },
+    OptDef { name: "show-tag-info", has_arg: HasArg::No, val: 10 },
+    OptDef { name: "no-tag-info", has_arg: HasArg::No, val: 10 },
+    OptDef { name: "filter-tag-include", has_arg: HasArg::Required, val: 11 },
+    OptDef { name: "filter-tag-exclude", has_arg: HasArg::Required, val: 11 },
+];
+
+pub fn parse_from(argv: Vec<OsString>) -> Cli {
+    let argv = getopt::merge_args(std::env::var_os("WHOIS_OPTIONS").as_deref(), argv);
+    let (options, rest) = getopt::parse(
+        argv,
+        "abBcdFg:Gh:Hi:IKlLmMp:q:rRs:t:T:v:V:x",
+        LONGOPTS,
+    );
+
+    let mut cli = Cli {
+        server: None,
+        port: None,
+        query: Vec::new(),
+        flags: Vec::new(),
+        nopar: false,
+        verbose: false,
+        no_recursion: false,
+        hide_discl: false,
+        client_tag: crate::IDSTRING.to_string(),
+        mode: QueryMode::Whois,
+    };
+
+    for opt in options {
+        handle_option(&mut cli, &opt);
+    }
+
+    if rest.is_empty() && !cli.nopar {
+        usage(1);
+    }
+
+    if !cli.nopar {
+        for (index, arg) in rest.iter().enumerate() {
+            if index > 0 {
+                cli.query.push(b' ');
+            }
+            cli.query.extend_from_slice(arg.as_bytes());
+        }
+    }
+
+    if std::env::var_os("WHOIS_HIDE").is_some() {
+        cli.hide_discl = true;
+    }
+
+    cli.query = normalize::normalize_domain(&cli.query);
+    cli
+}
+
+fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
+    let code = option.code;
+
+    if code == 10 || code == 11 || code == 12 {
+        if code == 12 {
+            cli.nopar = true;
+        }
+        let name = option.long_name.unwrap_or("");
+        cli.flags.extend_from_slice(b"--");
+        cli.flags.extend_from_slice(name.as_bytes());
+        if code == 11 {
+            if let Some(arg) = &option.arg {
+                cli.flags.push(b' ');
+                cli.flags.extend_from_slice(arg.as_bytes());
+            }
+        }
+        cli.flags.push(b' ');
+        return;
+    }
+
+    if (0..=255).contains(&code) && RIPEFLAGS.contains(&(code as u8)) {
+        cli.flags.push(b'-');
+        cli.flags.push(code as u8);
+        cli.flags.push(b' ');
+        return;
+    }
+    if (0..=255).contains(&code) && RIPEFLAGSP.contains(&(code as u8)) {
+        cli.flags.push(b'-');
+        cli.flags.push(code as u8);
+        cli.flags.push(b' ');
+        if let Some(arg) = &option.arg {
+            cli.flags.extend_from_slice(arg.as_bytes());
+        }
+        cli.flags.push(b' ');
+        if code == b't' as i32 || code == b'v' as i32 || code == b'q' as i32 {
+            cli.nopar = true;
+        }
+        return;
+    }
+
+    match code {
+        code if code == b'h' as i32 => {
+            if let Some(arg) = &option.arg {
+                cli.server = Some(arg.as_bytes().to_vec());
+            }
+        }
+        code if code == b'V' as i32 => {
+            if let Some(arg) = &option.arg {
+                cli.client_tag = arg.to_string_lossy().into_owned();
+            }
+        }
+        code if code == b'H' as i32 => cli.hide_discl = true,
+        code if code == b'I' as i32 => cli.server = Some(vec![0x0e]),
+        code if code == b'p' as i32 => {
+            if let Some(arg) = &option.arg {
+                cli.port = Some(arg.as_bytes().to_vec());
+            }
+        }
+        4 => cli.no_recursion = true,
+        3 => usage(0),
+        2 => cli.verbose = true,
+        1 => {
+            let format = i18n::gettext("Version %s.\n\nReport bugs to %s.\n");
+            let rendered =
+                printf::format(&format, &[Arg::Str(crate::VERSION), Arg::Str(BUG_ADDRESS)]);
+            let stdout = std::io::stdout();
+            let mut handle = stdout.lock();
+            let _ = handle.write_all(rendered.as_bytes());
+            let _ = handle.flush();
+            std::process::exit(0);
+        }
+        _ => usage(1),
+    }
+}
+
+pub fn usage(error: i32) -> ! {
+    let chunks = [
+        "Usage: whois [OPTION]... OBJECT...\n\n\
+-h HOST, --host HOST   connect to server HOST\n\
+-p PORT, --port PORT   connect to PORT\n\
+-I                     query whois.iana.org and follow its referral\n\
+-H                     hide legal disclaimers\n",
+        "      --verbose        explain what is being done\n\
+      --no-recursion   disable recursion from registry to registrar servers\n\
+      --help           display this help and exit\n\
+      --version        output version information and exit\n\n",
+        "These flags are supported by whois.ripe.net and some RIPE-like servers:\n\
+-l                     find the one level less specific match\n\
+-L                     find all levels less specific matches\n\
+-m                     find all one level more specific matches\n\
+-M                     find all levels of more specific matches\n",
+        "-c                     find the smallest match containing a mnt-irt attribute\n\
+-x                     exact match\n\
+-b                     return brief IP address ranges with abuse contact\n",
+        "-B                     turn off object filtering (show email addresses)\n\
+-G                     turn off grouping of associated objects\n\
+-d                     return DNS reverse delegation objects too\n",
+        "-i ATTR[,ATTR]...      do an inverse look-up for specified ATTRibutes\n\
+-T TYPE[,TYPE]...      only look for objects of TYPE\n\
+-K                     only primary keys are returned\n\
+-r                     turn off recursive look-ups for contact information\n",
+        "-R                     force to show local copy of the domain object even\n\
+                       if it contains referral\n\
+-a                     also search all the mirrored databases\n\
+-s SOURCE[,SOURCE]...  search the database mirrored from SOURCE\n\
+-g SOURCE:FIRST-LAST   find updates from SOURCE from serial FIRST to LAST\n",
+        "-t TYPE                request template for object of TYPE\n\
+-v TYPE                request verbose template for object of TYPE\n\
+-q [version|sources|types]  query specified server info\n",
+    ];
+
+    let mut text = String::new();
+    for chunk in chunks {
+        text.push_str(&i18n::gettext(chunk));
+    }
+
+    if error == 0 {
+        let stdout = std::io::stdout();
+        let mut handle = stdout.lock();
+        let _ = handle.write_all(text.as_bytes());
+        let _ = handle.flush();
+    } else {
+        let stderr = std::io::stderr();
+        let mut handle = stderr.lock();
+        let _ = handle.write_all(text.as_bytes());
+        let _ = handle.flush();
+    }
+    std::process::exit(error);
+}
