@@ -74,4 +74,5 @@ sind überschreibbar.
 ## Status
 
 Port von whois 5.6.6. RDAP ist als `QueryMode`-Naht vorbereitet und folgt
-in einem separaten Schritt.
+in einem separaten Schritt. Notizen und die IANA-Bootstrap-Abfrage stehen
+in [docs/rdap.md](docs/rdap.md) bzw. `scripts/rdap-tlds.sh`.
