@@ -169,7 +169,8 @@ statically, so only the system `libiconv` and `libSystem` remain
 (`WHOIS_STATIC_SYSTEM_LIBS=1` enables this when building locally). The Linux
 tarballs link `libidn2` and `libcrypt` dynamically, like Debian's own package.
 The BSD tarballs are native VM builds for amd64 and need `libidn2` at runtime
-(`pkg install libidn2` / `pkg_add libidn2`).
+(`pkg install libidn2` / `pkg_add libidn2`); OpenBSD also needs `libiconv`
+(`pkg_add libiconv`), because its libc has no `iconv(3)`.
 
 ## WHOIS vs RDAP
 
