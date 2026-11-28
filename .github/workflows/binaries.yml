@@ -15,7 +15,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: binaries-snapshot
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -70,3 +74,35 @@ jobs:
           path: whois-*.tar.gz
           retention-days: 7
           if-no-files-found: error
+
+  snapshot:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum *.tar.gz > SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          # Rolling pre-release that always points at the last source build.
+          tag_name: snapshot
+          name: Development snapshot
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          body: |
+            Automatic build of `main` at ${{ github.sha }}.
+
+            These binaries track the latest source and data lists; they are not
+            a tagged release. The project version stays `0.1.0`.
+          files: |
+            dist/*.tar.gz
+            dist/SHA256SUMS

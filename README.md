@@ -89,7 +89,10 @@ relies on Unix `getopt_long`, POSIX regex, signals, `iconv` and Unix domain
 socket/errno semantics.
 
 Release binaries are built for Linux x86_64/aarch64 and macOS x86_64 on tags
-matching `v*`; Dependabot keeps Cargo and GitHub Actions dependencies current.
+matching `v*`. Every push to `main` that touches source, build files, data or
+translations additionally refreshes the rolling `snapshot` pre-release with the
+same tarballs (plus `SHA256SUMS`), so the latest `main` build is always
+downloadable. Dependabot keeps Cargo and GitHub Actions dependencies current.
 
 ## WHOIS vs RDAP
 
