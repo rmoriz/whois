@@ -49,6 +49,23 @@ brew install libidn2 libxcrypt gettext pkg-config
 cargo build --release
 ```
 
+FreeBSD:
+
+```sh
+pkg install -y rust pkgconf libidn2
+cargo build --release
+```
+
+OpenBSD and NetBSD:
+
+```sh
+pkg_add rust libidn2 pkgconf
+cargo build --release
+```
+
+The BSDs must be built natively: each has its own libc, and the client links
+`libidn2`, POSIX regex and `getopt_long`, so there is no usable cross sysroot.
+
 Without `libxcrypt`, `mkpasswd` builds with pure-Rust fallbacks: `auto` then
 maps to SHA-512, and yescrypt/scrypt/sm3/nt are unavailable. With `libxcrypt`,
 the method list matches the Debian build.
@@ -112,10 +129,11 @@ overridden.
 
 ## Platforms
 
-Linux (x86_64 and aarch64) and macOS (x86_64/aarch64) are built and tested in
-CI; FreeBSD, OpenBSD and NetBSD are best-effort native build checks. Windows is
-**not supported natively**: the port relies on Unix `getopt_long`, POSIX regex,
-signals, `iconv` and Unix socket/errno semantics.
+Linux (x86_64 and aarch64), macOS (x86_64/aarch64) and the amd64 BSDs
+(FreeBSD, OpenBSD, NetBSD) are built in CI; the BSD jobs are best effort and
+compile the port natively in a VM. Windows is **not supported natively**: the
+port relies on Unix `getopt_long`, POSIX regex, signals, `iconv` and Unix
+socket/errno semantics.
 
 ### Windows via WSL
 
@@ -138,8 +156,8 @@ whois nic.google
 `~/.local/bin` must be on `PATH`; `/etc/whois.conf` and `~/.whois.conf` work as
 on Linux. WSL interop runs the binary, but there is no native `.exe` build.
 
-Release binaries are built for Linux x86_64/aarch64 and macOS x86_64/aarch64
-on tags matching `v*`. Every push to `main` that touches source, build files,
+Release binaries are built for Linux x86_64/aarch64, macOS x86_64/aarch64 and
+FreeBSD/OpenBSD/NetBSD amd64 on tags matching `v*`. Every push to `main` that touches source, build files,
 data or translations also refreshes a rolling `latest` release. Assets use
 stable target names (`whois-<target>.tar.gz`), so
 `/releases/latest/download/whois-x86_64-apple-darwin.tar.gz` always points at
