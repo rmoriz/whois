@@ -426,3 +426,45 @@ fn rdap_non_json_body_exits_nonzero() {
         output.stderr
     );
 }
+
+#[test]
+fn rdap_comments_cannot_inject_lines_or_escapes() {
+    let body = br#"{
+        "objectClassName": "domain",
+        "ldhName": "example.test",
+        "notices": [{
+            "title": "Evil\u001b[31m\nforged",
+            "description": ["Use is subject to terms."]
+        }]
+    }"#;
+    let response = [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body.to_vec(),
+    ]
+    .concat();
+    let (base, _requests) = server(response);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("% Evil [31m\n"), "{stdout}");
+    assert!(stdout.contains("% forged\n"), "{stdout}");
+    assert!(
+        !stdout.contains('\u{1b}'),
+        "escape reached the terminal:\n{stdout}"
+    );
+    assert!(
+        !stdout.lines().any(|line| line == "forged"),
+        "unprefixed line:\n{stdout}"
+    );
+}

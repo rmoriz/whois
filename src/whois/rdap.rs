@@ -592,10 +592,11 @@ fn push_field_line(out: &mut String, line: &str) {
 fn comment(out: &mut String, line: &str) {
     if line.is_empty() {
         out.push_str("%\n");
-    } else {
+        return;
+    }
+    for line in line.split('\n') {
         out.push_str("% ");
-        out.push_str(line);
-        out.push('\n');
+        push_field_line(out, line);
     }
 }
 
