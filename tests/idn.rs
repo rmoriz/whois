@@ -269,3 +269,18 @@ fn emoji_mode_leaves_normal_idn_and_invalid_text_alone() {
         "ↀ.example".as_bytes().to_vec()
     );
 }
+
+#[test]
+fn emoji_labels_are_lowercased_before_punycode() {
+    use whois::whois::normalize::normalize_domain_with;
+
+    assert_eq!(
+        normalize_domain_with("🍕ABC.ws".as_bytes(), true),
+        normalize_domain_with("🍕abc.ws".as_bytes(), true)
+    );
+}
+
+#[test]
+fn overlong_labels_are_rejected() {
+    assert!(whois::idn::to_ascii(&[b'a'; 64]).is_none());
+}

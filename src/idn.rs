@@ -40,7 +40,11 @@ pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
 #[cfg(all(not(have_libidn2), feature = "pure-idn"))]
 pub fn to_ascii(domain: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(domain).ok()?;
-    idna::domain_to_ascii(text).ok().map(String::into_bytes)
+    idna::Config::default()
+        .verify_dns_length(true)
+        .to_ascii(text)
+        .ok()
+        .map(String::into_bytes)
 }
 
 #[cfg(all(not(have_libidn2), not(feature = "pure-idn")))]
@@ -78,7 +82,7 @@ pub fn to_ascii_emoji(domain: &[u8]) -> Option<Vec<u8>> {
         }
         let normalized: String = {
             use unicode_normalization::UnicodeNormalization;
-            label.nfc().collect()
+            label.nfc().collect::<String>().to_lowercase()
         };
         let encoded = punycode::encode(&normalized).ok()?;
         let candidate = format!("xn--{encoded}");
