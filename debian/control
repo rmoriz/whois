@@ -1,0 +1,30 @@
+Source: whois-rmoriz
+Section: net
+Priority: optional
+Maintainer: Roland Moriz <roland@moriz.de>
+Standards-Version: 4.7.2.0
+Rules-Requires-Root: no
+Build-Depends: debhelper-compat (= 13),
+ cargo,
+ rustc (>= 1.85),
+ pkg-config,
+ libidn2-dev,
+ libcrypt-dev
+Homepage: https://github.com/rmoriz/whois
+Vcs-Git: https://github.com/rmoriz/whois.git
+Vcs-Browser: https://github.com/rmoriz/whois
+
+Package: whois-rmoriz
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: intelligent WHOIS client (Rust port)
+ A behaviour-compatible Rust reimplementation of Debian's whois client
+ and mkpasswd. The commands are installed as whois-rmoriz and
+ mkpasswd-rmoriz so that they coexist with the whois package, which ships
+ the original C implementation.
+ .
+ It supports WHOIS (RFC 3912) and RDAP, selects the appropriate server for
+ most queries, follows registry referrals and converts IDN queries to
+ punycode through libidn2. mkpasswd is a front end to crypt(3) offering the
+ same methods as the C version, including yescrypt and scrypt when
+ libxcrypt provides them.

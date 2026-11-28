@@ -1,0 +1,48 @@
+Building the package
+====================
+
+Build a binary package from a git checkout with:
+
+  dpkg-buildpackage -us -uc -b
+
+The package builds offline after the dependencies are vendored. The
+debian/rules configure step runs
+
+  cargo vendor --locked vendor
+
+which needs network access the first time, or a populated cargo registry
+cache. The build itself then runs with --offline and the vendored sources,
+so it is reproducible and does not touch crates.io. vendor/ and the
+generated debian/man/ pages are removed by debian/rules clean and excluded
+from the source package.
+
+The unit and golden tests are not part of the package build: the fidelity
+tests need a local build of the C reference and network access. CI runs
+them for every push.
+
+Version scheme
+--------------
+
+The upstream version is the Cargo.toml version plus the date of the bundled
+data lists:
+
+  0.1.0+dataYYYYMMDD-N
+
+N is the Debian revision, incremented for packaging-only changes. Update
+the version in debian/changelog whenever scripts/update-*.sh refreshes
+data/. The project version in Cargo.toml stays 0.1.0, as documented in
+AGENTS.md.
+
+Renamed commands
+----------------
+
+The binaries and man pages are renamed at install time so the package does
+not collide with Debian's whois package. debian/rules rewrites the .TH
+line, the NAME line and the command references in the command man pages.
+whois.conf(5) is installed as whois-rmoriz.conf(5) because Debian's whois
+package already ships that page; it still documents /etc/whois.conf, the
+file the client reads. The completion files in debian/bash-completion/ are
+maintained copies of completions/*.bash with the function and command names
+adjusted.
+
+ -- Roland Moriz <roland@moriz.de>

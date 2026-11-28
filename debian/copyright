@@ -1,0 +1,34 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: whois
+Upstream-Contact: Roland Moriz <roland@moriz.de>
+Source: https://github.com/rmoriz/whois
+Comment: A Rust reimplementation of Debian's whois 5.6.6, which was written
+ and is maintained by Marco d'Itri. The server, TLD and allocation lists in
+ data/ are derived from the upstream client and from the public IANA and RIR
+ registries.
+
+Files: *
+Copyright: 2026 Roland Moriz <roland@moriz.de>
+License: GPL-2+
+
+Files: data/* po/* man/* completions/* COPYING
+Copyright: 1999-2026 Marco d'Itri <md@linux.it>
+License: GPL-2+
+
+Files: debian/*
+Copyright: 2026 Roland Moriz <roland@moriz.de>
+License: GPL-2+
+
+License: GPL-2+
+ This program is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation; either version 2 of the License, or (at
+ your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+ .
+ On Debian systems, the full text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2.

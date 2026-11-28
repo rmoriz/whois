@@ -1,0 +1,8 @@
+whois-rmoriz (0.1.0+data20261128-1) unstable; urgency=medium
+
+  * Initial packaging of the Rust port as a parallel package.
+  * Install whois-rmoriz and mkpasswd-rmoriz so that the binaries and man
+    pages do not collide with the whois package.
+  * Vendor the crates.io dependencies during the build and compile offline.
+
+ -- Roland Moriz <roland@moriz.de>  Sat, 28 Nov 2026 14:44:04 +0100

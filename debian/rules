@@ -1,0 +1,53 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all future=+lfs
+
+VENDOR_DIR := $(CURDIR)/vendor
+
+%:
+	dh $@
+
+# vendor the crates.io dependencies, so that the actual build needs no network
+override_dh_auto_configure:
+	cargo vendor --locked "$(VENDOR_DIR)" >/dev/null
+
+override_dh_auto_build:
+	cargo build --release --locked --offline \
+		--config 'source.crates-io.replace-with="vendored-sources"' \
+		--config 'source.vendored-sources.directory="$(VENDOR_DIR)"'
+	install -d debian/man
+	sed -e '1s/^\.TH "WHOIS"/.TH "WHOIS-RMORIZ"/' \
+	    -e '3s/^whois \\- /whois-rmoriz \\- /' \
+	    -e 's/^\.B whois$$/.B whois-rmoriz/' \
+	    -e 's/^\.B whois \\-\\-/.B whois-rmoriz \\-\\-/' \
+	    -e 's/^\.IR whois\.conf (5)\.$$/.IR whois-rmoriz.conf (5)./' \
+	    man/whois.1 > debian/man/whois-rmoriz.1
+	sed -e '1s/^\.TH MKPASSWD /.TH MKPASSWD-RMORIZ /' \
+	    -e '3s/^mkpasswd \\- /mkpasswd-rmoriz \\- /' \
+	    -e 's/^\.B mkpasswd$$/.B mkpasswd-rmoriz/' \
+	    man/mkpasswd.1 > debian/man/mkpasswd-rmoriz.1
+	sed -e '1s/^\.TH "WHOIS.CONF"/.TH "WHOIS-RMORIZ.CONF"/' \
+	    -e '4s/^whois\.conf \\- /whois-rmoriz.conf \\- /' \
+	    man/whois.conf.5 > debian/man/whois-rmoriz.conf.5
+
+# The unit and golden tests run in CI; the fidelity tests need the C
+# reference and network access, which a package build must not rely on.
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -d debian/whois-rmoriz/usr/bin
+	install -m 0755 target/release/whois debian/whois-rmoriz/usr/bin/whois-rmoriz
+	install -m 0755 target/release/mkpasswd debian/whois-rmoriz/usr/bin/mkpasswd-rmoriz
+
+override_dh_auto_clean:
+	dh_auto_clean
+	rm -rf vendor debian/man
+
+# data/debian-changelog is the changelog of the ported C client.
+override_dh_installchangelogs:
+	dh_installchangelogs data/debian-changelog
+
+.PHONY: override_dh_auto_configure override_dh_auto_build override_dh_auto_test
+.PHONY: override_dh_auto_install override_dh_auto_clean
+.PHONY: override_dh_installchangelogs

@@ -1,0 +1,26 @@
+whois-rmoriz for Debian
+========================
+
+This package ships the Rust port of whois and mkpasswd under the command
+names whois-rmoriz and mkpasswd-rmoriz. Debian's whois package ships the
+original C implementation as whois and mkpasswd; both packages can be
+installed at the same time.
+
+The client keeps the upstream interfaces:
+
+ * /etc/whois.conf is read when it exists, exactly like the C client.
+ * WHOIS_OPTIONS, WHOIS_SERVER, WHOIS_HIDE and MKPASSWD_OPTIONS work.
+ * whois-rmoriz --help is intentionally identical to the C client; the
+   extra options (--rdap, --whois, --json, --emoji) are documented in
+   /usr/share/doc/whois-rmoriz/README.md.
+
+Use an alias or a shell function if you want the suffixed commands to be
+reachable as whois and mkpasswd:
+
+  alias whois=whois-rmoriz
+  alias mkpasswd=mkpasswd-rmoriz
+
+The package version contains the date of the bundled data lists
+(0.1.0+dataYYYYMMDD-N), so a data refresh produces an upgrade.
+
+ -- Roland Moriz <roland@moriz.de>

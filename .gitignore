@@ -1,6 +1,8 @@
 /target/
 /reference/
 /tests/tmp/
+/vendor/
+/debian/man/
 *.mo
 .DS_Store
 .superpowers/

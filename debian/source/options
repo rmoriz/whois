@@ -1,0 +1,7 @@
+tar-ignore = target
+tar-ignore = vendor
+tar-ignore = reference
+tar-ignore = .superpowers
+extend-diff-ignore = ^debian/man/
+extend-diff-ignore = ^target/
+extend-diff-ignore = ^vendor/

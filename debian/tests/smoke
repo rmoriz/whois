@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+# The binaries must run and report a version.
+whois-rmoriz --version
+mkpasswd-rmoriz --method=help >/dev/null
+
+# mkpasswd must produce a SHA-512 crypt hash with a known salt prefix.
+hash=$(mkpasswd-rmoriz -m sha-512 -S saltsalt password)
+case $hash in
+\$6\$saltsalt\$*) ;;
+*)
+	echo "unexpected mkpasswd output: $hash" >&2
+	exit 1
+	;;
+esac

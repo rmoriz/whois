@@ -1,0 +1,2 @@
+debian/bash-completion/whois-rmoriz usr/share/bash-completion/completions/
+debian/bash-completion/mkpasswd-rmoriz usr/share/bash-completion/completions/
