@@ -8,6 +8,10 @@
   extracted from the five RIR `delegated-*-extended-latest` files
 - `ipv6-unicast-address-assignments.csv` — IANA IPv6 unicast assignments
   <https://www.iana.org/assignments/ipv6-unicast-address-assignments/ipv6-unicast-address-assignments.csv>
+- `ipv4-address-space.csv` — IANA IPv4 address space registry
+  <https://www.iana.org/assignments/ipv4-address-space/ipv4-address-space.csv>
+- `ipv4-<rir>.tsv.gz` — compressed IPv4 records (`start`, `count`, `status`),
+  currently used only by the IPv4 generator prototype
 
 Fetched on 2026-11-28. Refresh with `scripts/update-as-list.sh` and
 `scripts/update-ip6-list.sh`; `scripts/generate-as-list.py --check` and
