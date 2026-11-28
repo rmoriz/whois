@@ -91,7 +91,11 @@ pub fn to_ascii_emoji(domain: &[u8]) -> Option<Vec<u8>> {
         }
         labels.push(candidate);
     }
-    Some(labels.join(".").into_bytes())
+    let joined = labels.join(".");
+    if joined.len() > 253 || labels.iter().any(|label| label.len() > 63) {
+        return None;
+    }
+    Some(joined.into_bytes())
 }
 
 fn is_emoji_char(character: char) -> bool {

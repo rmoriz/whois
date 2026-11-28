@@ -284,3 +284,23 @@ fn emoji_labels_are_lowercased_before_punycode() {
 fn overlong_labels_are_rejected() {
     assert!(whois::idn::to_ascii(&[b'a'; 64]).is_none());
 }
+
+#[test]
+fn emoji_mode_rejects_overlong_assembled_names() {
+    use whois::whois::normalize::normalize_domain_with;
+
+    // The whole-domain IDNA pass fails, so the emoji splitter must still
+    // enforce the label limit for ASCII labels it passes through.
+    let label = format!("🍕.{}.ws", "a".repeat(64));
+    assert_eq!(
+        normalize_domain_with(label.as_bytes(), true),
+        label.as_bytes().to_vec()
+    );
+
+    let domain = format!("🍕.{}", vec!["a".repeat(62); 4].join("."));
+    assert!(domain.len() > 253);
+    assert_eq!(
+        normalize_domain_with(domain.as_bytes(), true),
+        domain.as_bytes().to_vec()
+    );
+}
