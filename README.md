@@ -164,9 +164,9 @@ scripts/update-ip4-list.sh
 ```
 
 `data/ip_del_recovered.h` remains a separate layer that is included first.
-The generated table follows IANA status: reserved `/8`s such as `10/8`,
-`127/8` and the multicast range map to `UNKNOWN` instead of the old ARIN
-catch-all.
+Private (`10/8`) and loopback (`127/8`) space is routed to ARIN, which answers
+with an explanation; multicast and future-use `/8`s stay `UNKNOWN`. `0/8`
+remains `UNKNOWN` as before.
 
 ## Emoji domains
 

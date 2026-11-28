@@ -59,9 +59,17 @@ def read_iana(path: Path) -> list[Range]:
                 continue
             octet = int(prefix.split("/")[0])
             start = octet << 24
-            status = (row.get("Status") or "").strip()
+            status = (row.get("Status [1]") or "").strip()
+            designation = (row.get("Designation") or "").strip()
             server = normalize_server(row.get("WHOIS") or "")
-            if status == "RESERVED" or not server:
+            if status == "RESERVED":
+                # ARIN answers for private and loopback space with an
+                # explanation; multicast and future-use space stays unknown.
+                server = "arin" if designation in (
+                    "IANA - Private Use",
+                    "IANA - Loopback",
+                ) else "UNKNOWN"
+            elif not server:
                 server = "UNKNOWN"
             ranges.append(Range(start, start + (1 << 24) - 1, server, "iana"))
     return ranges

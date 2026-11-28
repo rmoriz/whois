@@ -69,7 +69,8 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 - `data/ip_del_list` is generated from the IANA `/8` registry, compressed RIR
   extracts (`data/sources/ipv4-*.tsv.gz`) and `data/ipv4_overrides`.
   Refresh: `scripts/update-ip4-list.sh`. `data/ip_del_recovered.h` remains a
-  separate layer included first.
+  separate layer included first. Private and loopback `/8`s are routed to ARIN
+  for its explanatory answer; multicast/future-use `/8`s stay `UNKNOWN`.
 - Generators support `--check`; CI verifies that committed tables match the
   generators and snapshots. Do not edit generated tables by hand.
 - Keep the lookup semantics: most-specific prefixes first, first match wins;

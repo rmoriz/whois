@@ -83,8 +83,15 @@ fn ipv4_uses_iana_rir_and_recovered_data() {
         guess_server(b"45.4.0.1"),
         ServerTarget::Host("whois.lacnic.net")
     );
-    // IANA marks these /8s as reserved; the old ARIN catch-all is gone.
-    assert_eq!(guess_server(b"10.0.0.1"), ServerTarget::UnknownObject);
-    assert_eq!(guess_server(b"127.0.0.1"), ServerTarget::UnknownObject);
+    // Private and loopback space goes to ARIN for its explanation.
+    assert_eq!(
+        guess_server(b"10.0.0.1"),
+        ServerTarget::Host("whois.arin.net")
+    );
+    assert_eq!(
+        guess_server(b"127.0.0.1"),
+        ServerTarget::Host("whois.arin.net")
+    );
+    // Multicast and future-use space has no useful whois answer.
     assert_eq!(guess_server(b"224.0.0.1"), ServerTarget::UnknownObject);
 }
