@@ -422,7 +422,8 @@ fn plural_index(expr: &str, nplurals: u32, n: u64) -> usize {
         failed: false,
     };
     let value = parser.ternary(n as i64);
-    if parser.failed || value < 0 {
+    parser.skip_ws();
+    if parser.failed || parser.pos != parser.bytes.len() || value < 0 {
         return if n == 1 {
             0
         } else {
@@ -430,6 +431,19 @@ fn plural_index(expr: &str, nplurals: u32, n: u64) -> usize {
         };
     }
     (value as usize).min(nplurals.saturating_sub(1) as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plural_index;
+
+    #[test]
+    fn trailing_garbage_uses_the_default_rule() {
+        // `1;` parses as the constant 1 but the expression is not valid;
+        // the English fallback is index 0 for n == 1.
+        assert_eq!(plural_index("1;", 2, 1), 0);
+        assert_eq!(plural_index("1;", 2, 2), 1);
+    }
 }
 
 struct ExprParser<'a> {
