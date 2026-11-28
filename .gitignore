@@ -4,3 +4,4 @@
 *.mo
 .DS_Store
 .superpowers/
+*.profraw
