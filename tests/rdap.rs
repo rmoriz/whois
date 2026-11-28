@@ -513,3 +513,49 @@ fn rdap_meta_lines_cannot_inject_lines_or_escapes() {
         "unprefixed line:\n{stdout}"
     );
 }
+
+#[test]
+fn rdap_remote_labels_cannot_inject_lines_or_escapes() {
+    let body = br#"{
+        "objectClassName": "domain",
+        "ldhName": "example.test",
+        "events": [{
+            "eventAction": "Evil\u001b[31m\nforged",
+            "eventDate": "2020-01-01T00:00:00Z"
+        }],
+        "publicIds": [{
+            "type": "IANA\u001b[31m\nforged",
+            "identifier": "1"
+        }]
+    }"#;
+    let response = [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body.to_vec(),
+    ]
+    .concat();
+    let (base, _requests) = server(response);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Event Evil [31m forged: "), "{stdout}");
+    assert!(stdout.contains("Domain IANA [31m forged: 1\n"), "{stdout}");
+    assert!(
+        !stdout.contains('\u{1b}'),
+        "escape reached the terminal:\n{stdout}"
+    );
+    assert!(
+        !stdout.lines().any(|line| line == "forged"),
+        "unprefixed line:\n{stdout}"
+    );
+}

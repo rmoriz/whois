@@ -567,9 +567,15 @@ fn field(out: &mut String, label: &str, value: Option<String>) {
     let Some(value) = value else {
         return;
     };
-    let mut lines = value.split('\n');
-    out.push_str(label);
+    for character in label.chars() {
+        out.push(if character.is_control() {
+            ' '
+        } else {
+            character
+        });
+    }
     out.push_str(": ");
+    let mut lines = value.split('\n');
     push_field_line(out, lines.next().unwrap_or(""));
     for line in lines {
         out.push_str("  ");
