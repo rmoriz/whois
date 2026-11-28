@@ -94,6 +94,11 @@ translations additionally refreshes the rolling `snapshot` pre-release with the
 same tarballs (plus `SHA256SUMS`), so the latest `main` build is always
 downloadable. Dependabot keeps Cargo and GitHub Actions dependencies current.
 
+The macOS tarballs are self-contained: libidn2 and libunistring are linked
+statically, so only the system `libiconv` and `libSystem` remain
+(`WHOIS_STATIC_SYSTEM_LIBS=1` enables this when building locally). The Linux
+tarballs link `libidn2` and `libcrypt` dynamically, like Debian's own package.
+
 ## WHOIS vs RDAP
 
 Without an explicit mode, the first matching rule wins:

@@ -82,6 +82,9 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 
 - Rust 2021; Unix-only. No async runtime and no CLI framework.
 - Keep FFI blocks small and documented. `unsafe` only around the C boundary.
+- `WHOIS_STATIC_SYSTEM_LIBS=1` links libidn2/libunistring statically (used for
+  the macOS release tarballs). It must stay opt-in so distro builds keep
+  linking the distribution libraries.
 - Tests go in `tests/`; pure helpers get unit tests next to the module.
 - Run the full suite before claiming completion; a green subset is not a green
   suite.

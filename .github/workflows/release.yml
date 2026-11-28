@@ -42,6 +42,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build
+        env:
+          # Self-contained macOS binaries: libidn2 and libunistring are linked
+          # statically, so the tarball needs no Homebrew installation.
+          WHOIS_STATIC_SYSTEM_LIBS: ${{ runner.os == 'macOS' && '1' || '0' }}
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package

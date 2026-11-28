@@ -111,6 +111,8 @@ fn generate_catalogs(out_dir: &Path) {
 }
 
 fn detect_system_libs() {
+    println!("cargo:rerun-if-env-changed=WHOIS_STATIC_SYSTEM_LIBS");
+    let static_libs = static_link_requested();
     for (cfg, package) in [("have_libidn2", "libidn2"), ("have_libxcrypt", "libxcrypt")] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");
         println!("cargo:rustc-check-cfg=cfg(libxcrypt_sm3)");
@@ -142,6 +144,9 @@ fn detect_system_libs() {
                 }
             }
         }
+        if static_libs && cfg == "have_libidn2" && link_static_libidn2() {
+            continue;
+        }
         for token in String::from_utf8_lossy(&output.stdout).split_whitespace() {
             if let Some(lib) = token.strip_prefix("-l") {
                 println!("cargo:rustc-link-lib={lib}");
@@ -150,6 +155,67 @@ fn detect_system_libs() {
             }
         }
     }
+}
+
+/// `WHOIS_STATIC_SYSTEM_LIBS=1` asks for self-contained binaries: the release
+/// build links libidn2 and libunistring statically so the macOS tarball does
+/// not depend on a Homebrew installation. `libiconv` stays the system library.
+fn static_link_requested() -> bool {
+    match std::env::var("WHOIS_STATIC_SYSTEM_LIBS") {
+        Ok(value) => !value.is_empty() && value != "0",
+        Err(_) => false,
+    }
+}
+
+fn link_static_libidn2() -> bool {
+    let Some(libdir) = pkg_config_output(&["--variable=libdir", "libidn2"]) else {
+        return false;
+    };
+    let libdir = Path::new(&libdir);
+    if !libdir.join("libidn2.a").is_file() {
+        return false;
+    }
+    let Some(unistring) = find_unistring_libdir(libdir) else {
+        return false;
+    };
+    println!("cargo:rustc-link-search=native={}", libdir.display());
+    println!("cargo:rustc-link-search=native={}", unistring.display());
+    println!("cargo:rustc-link-lib=static=idn2");
+    println!("cargo:rustc-link-lib=static=unistring");
+    println!("cargo:rustc-link-lib=iconv");
+    true
+}
+
+fn pkg_config_output(args: &[&str]) -> Option<String> {
+    let output = Command::new("pkg-config").args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = String::from_utf8_lossy(&output.stdout);
+    let value = value.trim();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+/// Homebrew ships `libunistring.a` in its own keg without a `.pc` file, so it
+/// is looked up next to the libidn2 keg and in the usual Homebrew prefixes.
+fn find_unistring_libdir(idn2_libdir: &Path) -> Option<PathBuf> {
+    let mut candidates = vec![idn2_libdir.to_path_buf()];
+    if let Some(prefix) = idn2_libdir
+        .to_str()
+        .and_then(|path| path.split_once("/Cellar/"))
+        .map(|(prefix, _)| prefix)
+    {
+        candidates.push(Path::new(prefix).join("opt/libunistring/lib"));
+    }
+    candidates.push(Path::new("/opt/homebrew/opt/libunistring/lib").to_path_buf());
+    candidates.push(Path::new("/usr/local/opt/libunistring/lib").to_path_buf());
+    candidates
+        .into_iter()
+        .find(|dir| dir.join("libunistring.a").is_file())
 }
 
 // ---------------------------------------------------------------------------
