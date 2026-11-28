@@ -6,6 +6,8 @@ use std::io::Write;
 
 /// `strerror(3)` as raw bytes; the message follows the locale's codeset.
 pub fn strerror_bytes(code: i32) -> Vec<u8> {
+    // SAFETY: strerror has no preconditions; it returns a pointer to a
+    // NUL-terminated string or NULL, and never writes to our memory.
     unsafe {
         let pointer = libc::strerror(code);
         if pointer.is_null() {

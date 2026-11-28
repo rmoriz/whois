@@ -74,6 +74,8 @@ impl Connection {
                 let code = io::Error::last_os_error().raw_os_error().unwrap_or(0);
                 return Err(getaddrinfo_error(host, &crate::error::strerror_bytes(code)));
             }
+            // SAFETY: gai_strerror only maps an EAI_* code to a static
+            // NUL-terminated string; it has no preconditions.
             let pointer = unsafe { libc::gai_strerror(rc) };
             let detail = if pointer.is_null() {
                 format!("error {rc}").into_bytes()
