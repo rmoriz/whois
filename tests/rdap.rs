@@ -152,6 +152,9 @@ fn rdap_json_is_rendered_like_whois() {
         "% This response was interpolated from RDAP JSON, not retrieved from a WHOIS server.\n\
 % RDAP source: {base}/domain/example.com\n\
 % RDAP object: domain\n\
+%\n\
+% Terms of Use\n\
+% Use is subject to terms.\n\
 \n\
 Domain Name: EXAMPLE.COM\n\
 Registry Domain ID: 2336799_DOMAIN_COM-VRSN\n\
@@ -164,10 +167,7 @@ Domain Status: clientDeleteProhibited\n\
 Domain Status: clientTransferProhibited\n\
 Name Server: A.IANA-SERVERS.NET\n\
 Name Server: B.IANA-SERVERS.NET\n\
-DNSSEC: signedDelegation\n\
-%\n\
-% Terms of Use\n\
-% Use is subject to terms.\n"
+DNSSEC: signedDelegation\n"
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
 }

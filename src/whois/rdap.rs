@@ -124,6 +124,32 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
             push_field_line(&mut out, &names.join(", "));
         }
     }
+
+    for key in ["notices", "remarks"] {
+        if let Some(items) = value.get(key).and_then(Value::as_array) {
+            for item in items {
+                let title = item
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Notice");
+                out.push_str("%\n");
+                comment(&mut out, title);
+                if let Some(descriptions) = item.get("description").and_then(Value::as_array) {
+                    for description in descriptions.iter().filter_map(Value::as_str) {
+                        for line in description.lines() {
+                            comment(&mut out, line);
+                        }
+                    }
+                }
+                if let Some(links) = item.get("links").and_then(Value::as_array) {
+                    for link in links {
+                        let href = link.get("href").and_then(Value::as_str).unwrap_or("");
+                        comment(&mut out, href);
+                    }
+                }
+            }
+        }
+    }
     out.push('\n');
 
     let ldh_name = text(value, "ldhName");
@@ -318,32 +344,6 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
             }
             if let Some(path) = item.get("prePath").and_then(Value::as_str) {
                 comment(&mut out, &format!("Registry redaction path: {path}"));
-            }
-        }
-    }
-
-    for key in ["notices", "remarks"] {
-        if let Some(items) = value.get(key).and_then(Value::as_array) {
-            for item in items {
-                let title = item
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Notice");
-                out.push_str("%\n");
-                comment(&mut out, title);
-                if let Some(descriptions) = item.get("description").and_then(Value::as_array) {
-                    for description in descriptions.iter().filter_map(Value::as_str) {
-                        for line in description.lines() {
-                            comment(&mut out, line);
-                        }
-                    }
-                }
-                if let Some(links) = item.get("links").and_then(Value::as_array) {
-                    for link in links {
-                        let href = link.get("href").and_then(Value::as_str).unwrap_or("");
-                        comment(&mut out, href);
-                    }
-                }
             }
         }
     }
