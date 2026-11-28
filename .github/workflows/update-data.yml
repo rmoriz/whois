@@ -1,0 +1,94 @@
+name: Update data lists
+
+on:
+  schedule:
+    # Weekly, Monday 03:17 UTC.
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libidn2-dev libcrypt-dev
+
+      - name: Refresh ASN, IPv4 and IPv6 data
+        run: |
+          scripts/update-as-list.sh
+          scripts/update-ip4-list.sh
+          scripts/update-ip6-list.sh
+
+      - name: Run the full test suite
+        run: cargo test --locked
+
+      - name: Detect changes
+        id: changes
+        run: |
+          git add data
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --cached --stat
+          fi
+
+      - name: Commit and push
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          summary=$(git diff --cached --stat | tail -n 1)
+          git commit -m "chore: weekly data list update" -m "$summary"
+          git push
+
+      - name: Open or update a failure issue
+        if: failure()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const title = "Scheduled data list update failed";
+            const body = [
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              "",
+              "The weekly ASN/IPv4/IPv6 refresh or the test suite failed.",
+              "The lists were not committed.",
+            ].join("\n");
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = issues.find((issue) => issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+            }

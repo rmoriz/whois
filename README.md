@@ -156,6 +156,10 @@ scripts/update-ip6-list.sh
 It stays C-compatible and only emits prefixes up to /32, because the runtime
 compares the first 32 bits.
 
+A scheduled GitHub Actions workflow runs every Monday at 03:17 UTC, refreshes
+all three lists, runs the full test suite and commits/pushes the result. If the
+refresh or tests fail, it opens or comments on an issue instead.
+
 The IPv4 table combines the IANA `/8` registry, the RIR delegated records
 (legacy/transfer deviations) and `data/ipv4_overrides` (NIR and other hosts):
 

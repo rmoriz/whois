@@ -73,6 +73,8 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
   for its explanatory answer; multicast/future-use `/8`s stay `UNKNOWN`.
 - Generators support `--check`; CI verifies that committed tables match the
   generators and snapshots. Do not edit generated tables by hand.
+- A weekly workflow refreshes the lists and commits data only. The project
+  version stays `0.1.0`; data updates must not touch `Cargo.toml`.
 - Keep the lookup semantics: most-specific prefixes first, first match wins;
   IPv6 is limited to the first 32 bits for C compatibility.
 
