@@ -5,3 +5,5 @@
 .DS_Store
 .superpowers/
 *.profraw
+__pycache__/
+data/sources/rir/
