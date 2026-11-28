@@ -24,6 +24,18 @@ Without `libxcrypt`, `mkpasswd` builds with pure-Rust fallbacks: `auto` then
 maps to SHA-512, and yescrypt/scrypt/sm3/nt are unavailable. With `libxcrypt`,
 the method list matches the Debian build.
 
+## Examples
+
+```sh
+whois münchen.de            # German ccTLD, WHOIS (DENIC)
+whois nic.google            # RDAP-only gTLD, automatically uses RDAP
+whois nic.vermögensberater  # IDN gTLD, converted to punycode
+whois nic.天主教            # CJK IDN gTLD
+```
+
+IDN input is normalized to punycode before the lookup; the mode is chosen per
+TLD (RDAP when a server is known, otherwise WHOIS).
+
 ## Testing
 
 ```sh
