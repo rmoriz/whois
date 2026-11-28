@@ -9,3 +9,15 @@ pub mod printf;
 pub mod whois;
 
 include!(concat!(env!("OUT_DIR"), "/version.rs"));
+
+/// Restores the default SIGPIPE disposition that the C client relies on.
+///
+/// The Rust runtime ignores SIGPIPE, so a reader closing the pipe would only
+/// cause discarded write errors and exit status 0. The C client dies by
+/// SIGPIPE (status 141 through a shell); restoring the default keeps the
+/// observable exit status byte-compatible.
+pub fn restore_sigpipe() {
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}

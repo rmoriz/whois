@@ -121,7 +121,7 @@ pub fn parse(
     reset_getopt();
 
     let mut parsed = Vec::new();
-    let mut longindex: libc::c_int = 0;
+    let mut longindex: libc::c_int = -1;
     loop {
         let code = unsafe {
             libc::getopt_long(
@@ -146,13 +146,20 @@ pub fn parse(
             }
         };
         let index = unsafe { optind } as usize;
-        let long_name = find_long_name(&argv_ptrs, index, longopts);
+        // glibc and the BSDs report the matched long option in `longindex`.
+        // The argv scan is only a fallback: when the option's argument starts
+        // with `--`, it would name the argument instead of the option.
+        let long_name = if longindex >= 0 && (longindex as usize) < longopts.len() {
+            Some(longopts[longindex as usize].name)
+        } else {
+            find_long_name(&argv_ptrs, index, longopts)
+        };
         parsed.push(ParsedOpt {
             code,
             arg,
             long_name,
         });
-        longindex = 0;
+        longindex = -1;
     }
 
     let next_arg = unsafe { optind } as usize;

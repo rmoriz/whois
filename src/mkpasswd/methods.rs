@@ -23,7 +23,7 @@ pub struct CryptMethod {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaltError {
     Length { actual: usize, min: u32, max: u32 },
-    IllegalChar(char),
+    IllegalChar(u8),
 }
 
 const fn method(
@@ -288,7 +288,7 @@ pub fn build_salt(
             }
             for &byte in argument.iter().rev() {
                 if !VALID_SALTS.contains(&byte) {
-                    return Err(SaltError::IllegalChar(byte as char));
+                    return Err(SaltError::IllegalChar(byte));
                 }
             }
             let mut salt = String::new();

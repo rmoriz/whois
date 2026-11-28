@@ -301,3 +301,128 @@ fn rdap_without_known_server_fails() {
         output.stderr
     );
 }
+
+#[test]
+fn rdap_prints_every_vcard_contact_value() {
+    let body = br#"{
+        "objectClassName": "domain",
+        "ldhName": "example.test",
+        "entities": [{
+            "roles": ["registrar"],
+            "vcardArray": ["vcard", [
+                ["fn", {}, "text", "Example Registrar"],
+                ["email", {}, "text", "support@example.test"],
+                ["email", {}, "text", "abuse@example.test"],
+                ["tel", {}, "text", "tel:+1.555.0100"],
+                ["tel", {}, "text", "tel:+1.555.0199"]
+            ]]
+        }]
+    }"#;
+    let response = [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body.to_vec(),
+    ]
+    .concat();
+    let (base, _requests) = server(response);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for expected in [
+        "Registrar Email: support@example.test\n",
+        "Registrar Email: abuse@example.test\n",
+        "Registrar Phone: +1.555.0100\n",
+        "Registrar Phone: +1.555.0199\n",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected:?} in:\n{stdout}"
+        );
+    }
+}
+
+#[test]
+fn rdap_field_values_cannot_inject_lines_or_escapes() {
+    let body = br#"{
+        "objectClassName": "domain",
+        "ldhName": "example.test",
+        "entities": [{
+            "roles": ["registrar"],
+            "vcardArray": ["vcard", [
+                ["fn", {}, "text", "Evil\nRegistrar: forged\n\u001b[31mred"]
+            ]]
+        }]
+    }"#;
+    let response = [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body.to_vec(),
+    ]
+    .concat();
+    let (base, _requests) = server(response);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Registrar: Evil\n  Registrar: forged\n"),
+        "continuation lines must stay indented:\n{stdout}"
+    );
+    assert!(
+        !stdout.lines().any(|line| line == "Registrar: forged"),
+        "forged field line:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains('\u{1b}'),
+        "escape sequence reached the terminal:\n{stdout}"
+    );
+}
+
+#[test]
+fn rdap_non_json_body_exits_nonzero() {
+    let body = b"<html>bad gateway</html>";
+    let response = [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body.to_vec(),
+    ]
+    .concat();
+    let (base, _requests) = server(response);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, [body.as_slice(), b"\n"].concat());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("cannot interpolate"),
+        "stderr: {:?}",
+        output.stderr
+    );
+}

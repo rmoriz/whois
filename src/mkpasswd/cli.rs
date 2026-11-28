@@ -326,7 +326,11 @@ fn salt_error(error: SaltError) -> ! {
         }
         SaltError::IllegalChar(character) => {
             let message = i18n::gettext("Illegal salt character '%c'.\n");
-            eprint!("{}", printf::format(&message, &[Arg::Char(character)]));
+            let bytes = printf::format_bytes(&message, &[Arg::Byte(character)]);
+            let stderr = std::io::stderr();
+            let mut handle = stderr.lock();
+            let _ = handle.write_all(&bytes);
+            let _ = handle.flush();
         }
     }
     std::process::exit(1);

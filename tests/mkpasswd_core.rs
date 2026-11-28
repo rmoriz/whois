@@ -43,7 +43,7 @@ fn salt_validation() {
             Some(&b"bad*char"[..]),
             None
         ),
-        Err(SaltError::IllegalChar('*'))
+        Err(SaltError::IllegalChar(b'*'))
     ));
 }
 

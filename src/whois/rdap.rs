@@ -98,6 +98,7 @@ fn emit(response: minreq::Response, source: &str, raw_json: bool) -> i32 {
         Err(error) => {
             eprintln!("rdap: cannot interpolate response: {error}");
             write_stdout(&body);
+            return 1;
         }
     }
     0
@@ -521,6 +522,7 @@ fn vcard_values(entity: &serde_json::Value, property: &str) -> Vec<String> {
     else {
         return Vec::new();
     };
+    let mut values = Vec::new();
     for entry in entries {
         let Some(parts) = entry.as_array() else {
             continue;
@@ -531,12 +533,13 @@ fn vcard_values(entity: &serde_json::Value, property: &str) -> Vec<String> {
         let Some(value) = parts.get(3) else {
             continue;
         };
-        let values = value_strings(value);
-        if !values.is_empty() {
-            return values;
-        }
+        values.extend(
+            value_strings(value)
+                .into_iter()
+                .filter(|item| !item.is_empty()),
+        );
     }
-    Vec::new()
+    values
 }
 
 fn value_strings(value: &serde_json::Value) -> Vec<String> {
@@ -559,12 +562,31 @@ fn text(value: &serde_json::Value, key: &str) -> Option<String> {
 }
 
 fn field(out: &mut String, label: &str, value: Option<String>) {
-    if let Some(value) = value {
-        out.push_str(label);
-        out.push_str(": ");
-        out.push_str(&value);
-        out.push('\n');
+    let Some(value) = value else {
+        return;
+    };
+    let mut lines = value.split('\n');
+    out.push_str(label);
+    out.push_str(": ");
+    push_field_line(out, lines.next().unwrap_or(""));
+    for line in lines {
+        out.push_str("  ");
+        push_field_line(out, line);
     }
+}
+
+/// Writes one `Key: value` line, turning embedded line breaks into indented
+/// continuation lines and neutralising control characters (ESC) that remote
+/// RDAP data must not inject into the terminal.
+fn push_field_line(out: &mut String, line: &str) {
+    for character in line.trim_end_matches('\r').chars() {
+        if character.is_control() && character != '\t' {
+            out.push(' ');
+        } else {
+            out.push(character);
+        }
+    }
+    out.push('\n');
 }
 
 fn comment(out: &mut String, line: &str) {
@@ -678,5 +700,16 @@ mod tests {
     fn does_not_match_partial_labels() {
         assert_eq!(lookup_in(TABLE, b"notde"), None);
         assert_eq!(lookup_in(TABLE, b"example.org"), None);
+    }
+
+    #[test]
+    fn shipped_defaults_only_hold_the_documented_override() {
+        use super::base_for;
+
+        assert_eq!(base_for(b"example.ws"), Some("https://rdap.website.ws/"));
+        assert_eq!(base_for(b"ws"), Some("https://rdap.website.ws/"));
+        // Dot boundary: `.aws` is not `.ws`, and no other override is shipped.
+        assert_eq!(base_for(b"example.aws"), None);
+        assert_eq!(base_for(b"example.de"), None);
     }
 }

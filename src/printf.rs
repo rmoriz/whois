@@ -13,6 +13,8 @@ pub enum Arg<'a> {
     Int(i64),
     UInt(u64),
     Char(char),
+    /// A single raw byte, for `printf("%c")` output that must not be encoded.
+    Byte(u8),
 }
 
 /// Formats `fmt` as a UTF-8 string (invalid byte arguments become U+FFFD).
@@ -74,12 +76,11 @@ pub fn format_bytes(fmt: &str, args: &[Arg<'_>]) -> Vec<u8> {
             b'c' => {
                 position += 1;
                 match args.get(argument).copied() {
-                    Some(Arg::Char(value)) => push_char(&mut out, value),
-                    Some(Arg::Int(value)) => {
-                        if let Some(value) = char::from_u32(value as u32) {
-                            push_char(&mut out, value);
-                        }
-                    }
+                    // C's `%c` converts its argument to `unsigned char`.
+                    Some(Arg::Byte(value)) => out.push(value),
+                    Some(Arg::Char(value)) => out.push(value as u8),
+                    Some(Arg::Int(value)) => out.push(value as u8),
+                    Some(Arg::UInt(value)) => out.push(value as u8),
                     _ => out.extend_from_slice(b"%c"),
                 }
                 argument += 1;
@@ -94,4 +95,15 @@ pub fn format_bytes(fmt: &str, args: &[Arg<'_>]) -> Vec<u8> {
 fn push_char(out: &mut Vec<u8>, value: char) {
     let mut buffer = [0u8; 4];
     out.extend_from_slice(value.encode_utf8(&mut buffer).as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_bytes, Arg};
+
+    #[test]
+    fn percent_c_converts_like_printf_unsigned_char() {
+        assert_eq!(format_bytes("%c", &[Arg::Int(-2)]), b"\xfe".to_vec());
+        assert_eq!(format_bytes("%c", &[Arg::Char('\u{e9}')]), b"\xe9".to_vec());
+    }
 }

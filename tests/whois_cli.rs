@@ -20,6 +20,58 @@ fn dns_flags_go_to_fstring() {
 }
 
 #[test]
+fn long_flag_argument_starting_with_dashes_keeps_its_own_name() {
+    // getopt_long consumes `--diff-versions` as the argument of
+    // `--show-version`; the flag string must still name the matched option.
+    let c = parse_from(os(&[
+        "whois",
+        "--show-version",
+        "--diff-versions",
+        "example.de",
+    ]));
+    assert_eq!(c.flags, b"--show-version --diff-versions ".to_vec());
+}
+
+#[test]
+fn closed_stdout_pipe_terminates_by_sigpipe() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{Command, Stdio};
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let _ = socket.read(&mut [0u8; 64]);
+        let line = [b'x'; 1024];
+        for _ in 0..4096 {
+            if socket.write_all(&line).is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_whois"))
+        .args(["-h", "127.0.0.1", "-p", &port, "example.net"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // Close the read end before the child can finish writing.
+    drop(child.stdout.take());
+    let status = child.wait().unwrap();
+
+    assert_eq!(
+        status.signal(),
+        Some(13),
+        "expected death by SIGPIPE, got {status:?}"
+    );
+}
+
+#[test]
 fn i_sets_iana_target_and_h_hides() {
     let c = parse_from(os(&["whois", "-I", "-H", "example.de"]));
     assert_eq!(c.server.unwrap(), b"\x0e".to_vec());

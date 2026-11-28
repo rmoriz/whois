@@ -38,6 +38,29 @@ fn invalid_method_exits_1() {
 }
 
 #[test]
+fn illegal_salt_byte_is_echoed_raw() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let out = bin()
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("LC_ALL", "C")
+        .args(["-m", "descrypt", "secret"])
+        .arg(OsStr::from_bytes(b"\xe9\xe9"))
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        out.stderr,
+        b"Illegal salt character '\xe9'.\n".to_vec(),
+        "stderr={:?}",
+        out.stderr
+    );
+}
+
+#[test]
 fn stdin_password_fd() {
     use std::io::Write;
     let mut child = bin()
