@@ -66,8 +66,10 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
   Refresh: `scripts/update-as-list.sh`.
 - `data/ip6_del_list` is generated from the IANA IPv6 snapshot and
   `data/ipv6_overrides`. Refresh: `scripts/update-ip6-list.sh`.
-- IPv4 generation is still a work in progress; `data/ip_del_list` is currently
-  the upstream list and `data/ip_del_recovered.h` remains a separate layer.
+- `data/ip_del_list` is generated from the IANA `/8` registry, compressed RIR
+  extracts (`data/sources/ipv4-*.tsv.gz`) and `data/ipv4_overrides`.
+  Refresh: `scripts/update-ip4-list.sh`. `data/ip_del_recovered.h` remains a
+  separate layer included first.
 - Generators support `--check`; CI verifies that committed tables match the
   generators and snapshots. Do not edit generated tables by hand.
 - Keep the lookup semantics: most-specific prefixes first, first match wins;

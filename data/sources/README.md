@@ -10,10 +10,10 @@
   <https://www.iana.org/assignments/ipv6-unicast-address-assignments/ipv6-unicast-address-assignments.csv>
 - `ipv4-address-space.csv` — IANA IPv4 address space registry
   <https://www.iana.org/assignments/ipv4-address-space/ipv4-address-space.csv>
-- `ipv4-<rir>.tsv.gz` — compressed IPv4 records (`start`, `count`, `status`),
-  currently used only by the IPv4 generator prototype
+- `ipv4-<rir>.tsv.gz` — compressed IPv4 records (`start`, `count`, `status`)
+  extracted from the same RIR files
 
-Fetched on 2026-11-28. Refresh with `scripts/update-as-list.sh` and
-`scripts/update-ip6-list.sh`; `scripts/generate-as-list.py --check` and
-`scripts/generate-ip6-list.py --check` verify the committed tables offline.
+Fetched on 2026-11-28. Refresh with `scripts/update-as-list.sh`,
+`scripts/update-ip4-list.sh` and `scripts/update-ip6-list.sh`. The generators
+support `--check`; CI verifies the committed tables offline.
 Curated exceptions live in `data/asn_overrides` and `data/ipv6_overrides`.

@@ -68,3 +68,23 @@ fn ipv6_uses_iana_and_overrides() {
     assert_eq!(guess_server(b"2002:c000:0201::1"), ServerTarget::SixToFour);
     assert_eq!(guess_server(b"2001:0::1"), ServerTarget::Teredo);
 }
+
+#[test]
+fn ipv4_uses_iana_rir_and_recovered_data() {
+    assert_eq!(
+        guess_server(b"8.8.8.8"),
+        ServerTarget::Host("whois.arin.net")
+    );
+    assert_eq!(
+        guess_server(b"1.1.1.1"),
+        ServerTarget::Host("whois.apnic.net")
+    );
+    assert_eq!(
+        guess_server(b"45.4.0.1"),
+        ServerTarget::Host("whois.lacnic.net")
+    );
+    // IANA marks these /8s as reserved; the old ARIN catch-all is gone.
+    assert_eq!(guess_server(b"10.0.0.1"), ServerTarget::UnknownObject);
+    assert_eq!(guess_server(b"127.0.0.1"), ServerTarget::UnknownObject);
+    assert_eq!(guess_server(b"224.0.0.1"), ServerTarget::UnknownObject);
+}

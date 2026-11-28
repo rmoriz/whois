@@ -156,6 +156,18 @@ scripts/update-ip6-list.sh
 It stays C-compatible and only emits prefixes up to /32, because the runtime
 compares the first 32 bits.
 
+The IPv4 table combines the IANA `/8` registry, the RIR delegated records
+(legacy/transfer deviations) and `data/ipv4_overrides` (NIR and other hosts):
+
+```sh
+scripts/update-ip4-list.sh
+```
+
+`data/ip_del_recovered.h` remains a separate layer that is included first.
+The generated table follows IANA status: reserved `/8`s such as `10/8`,
+`127/8` and the multicast range map to `UNKNOWN` instead of the old ARIN
+catch-all.
+
 ## Emoji domains
 
 Emoji are not valid IDNA2008 and the normal client (like the C original) passes
