@@ -1,0 +1,27 @@
+.TH UNLINK-WHOIS-RMORIZ 8 "2026-11-29" "whois-rmoriz" "System Manager's Manual"
+.SH NAME
+unlink-whois-rmoriz \- remove the /usr/local/bin override for whois and mkpasswd
+.SH SYNOPSIS
+.B unlink-whois-rmoriz
+.SH DESCRIPTION
+.B unlink-whois-rmoriz
+removes the symbolic links
+.I /usr/local/bin/whois
+and
+.IR /usr/local/bin/mkpasswd
+created by
+.BR link-whois-rmoriz (8).
+Only links whose target is the corresponding
+.I /usr/bin/whois-rmoriz
+or
+.I /usr/bin/mkpasswd-rmoriz
+are removed. A regular file, or a link that points somewhere else, is left
+untouched and reported.
+.PP
+The command must be run as root. It is safe to run when the links are
+already absent.
+.SH "SEE ALSO"
+.BR link-whois-rmoriz (8),
+.BR whois-rmoriz (1)
+.SH AUTHOR
+Roland Moriz <roland@moriz.de>

@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Remove the /usr/local/bin/whois and /usr/local/bin/mkpasswd links created
+# by link-whois-rmoriz. Links and files that do not belong to this package
+# are left untouched.
+set -eu
+
+bin_dir=/usr/bin
+link_dir=/usr/local/bin
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "unlink-whois-rmoriz: must be run as root (try: sudo unlink-whois-rmoriz)" >&2
+	exit 1
+fi
+
+remove_one() {
+	link=$1
+	target=$2
+	if [ ! -L "$link" ]; then
+		if [ -e "$link" ]; then
+			echo "unlink-whois-rmoriz: not removing $link (not a symbolic link)" >&2
+			return 1
+		fi
+		echo "$link is not linked"
+		return 0
+	fi
+
+	dest=$(readlink -- "$link")
+	resolved=$(readlink -f -- "$link" 2>/dev/null || true)
+	target_resolved=$(readlink -f -- "$target" 2>/dev/null || true)
+	if [ "$dest" = "$target" ] ||
+		{ [ -n "$resolved" ] && [ "$resolved" = "$target_resolved" ]; }; then
+		rm -f -- "$link"
+		echo "removed $link"
+		return 0
+	fi
+
+	echo "unlink-whois-rmoriz: not removing $link (it points to $dest)" >&2
+	return 1
+}
+
+status=0
+remove_one "$link_dir/whois" "$bin_dir/whois-rmoriz" || status=1
+remove_one "$link_dir/mkpasswd" "$bin_dir/mkpasswd-rmoriz" || status=1
+exit "$status"

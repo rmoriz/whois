@@ -1,3 +1,5 @@
 debian/man/whois-rmoriz.1
 debian/man/mkpasswd-rmoriz.1
 debian/man/whois-rmoriz.conf.5
+debian/manpages/link-whois-rmoriz.8
+debian/manpages/unlink-whois-rmoriz.8

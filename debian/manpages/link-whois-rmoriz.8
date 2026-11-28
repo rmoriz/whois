@@ -1,0 +1,32 @@
+.TH LINK-WHOIS-RMORIZ 8 "2026-11-29" "whois-rmoriz" "System Manager's Manual"
+.SH NAME
+link-whois-rmoriz \- make the Rust WHOIS port the default command
+.SH SYNOPSIS
+.B link-whois-rmoriz
+.SH DESCRIPTION
+.B link-whois-rmoriz
+creates the symbolic links
+.I /usr/local/bin/whois
+and
+.IR /usr/local/bin/mkpasswd ,
+pointing at
+.I /usr/bin/whois-rmoriz
+and
+.IR /usr/bin/mkpasswd-rmoriz .
+Since
+.I /usr/local/bin
+precedes
+.I /usr/bin
+in the default
+.BR PATH ,
+the port then becomes the default command while Debian's whois package keeps
+its files in place.
+.PP
+The command must be run as root. Before changing anything it checks both
+paths and refuses to replace an existing file or a symbolic link that does
+not point at this package's binaries. It is safe to run more than once.
+.SH "SEE ALSO"
+.BR unlink-whois-rmoriz (8),
+.BR whois-rmoriz (1)
+.SH AUTHOR
+Roland Moriz <roland@moriz.de>

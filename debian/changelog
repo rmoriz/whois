@@ -1,3 +1,12 @@
+whois-rmoriz (0.1.0+data20261128-2) unstable; urgency=medium
+
+  * Depend on netbase for the /etc/services database used by getaddrinfo.
+  * Add link-whois-rmoriz and unlink-whois-rmoriz for the optional
+    /usr/local/bin override of whois and mkpasswd.
+  * Build the release binaries with a size-optimised profile.
+
+ -- Roland Moriz <roland@moriz.de>  Sun, 29 Nov 2026 00:25:06 +0100
+
 whois-rmoriz (0.1.0+data20261128-1) unstable; urgency=medium
 
   * Initial packaging of the Rust port as a parallel package.

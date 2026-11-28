@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Make the Rust port the default whois/mkpasswd command by linking it into
+# /usr/local/bin, which precedes /usr/bin in the default PATH. Debian-only:
+# the package binaries live in /usr/bin.
+set -eu
+
+bin_dir=/usr/bin
+link_dir=/usr/local/bin
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "link-whois-rmoriz: must be run as root (try: sudo link-whois-rmoriz)" >&2
+	exit 1
+fi
+
+for binary in whois-rmoriz mkpasswd-rmoriz; do
+	if [ ! -x "$bin_dir/$binary" ]; then
+		echo "link-whois-rmoriz: $bin_dir/$binary is missing" >&2
+		exit 1
+	fi
+done
+
+install -d -m 0755 "$link_dir"
+
+is_ours() {
+	[ -L "$1" ] &&
+		[ "$(readlink -f -- "$1")" = "$(readlink -f -- "$2")" ]
+}
+
+check() {
+	link=$1
+	target=$2
+	if is_ours "$link" "$target"; then
+		return 0
+	fi
+	if [ -e "$link" ] || [ -L "$link" ]; then
+		echo "link-whois-rmoriz: refusing to replace $link (not a link to $target)" >&2
+		return 1
+	fi
+	return 0
+}
+
+link_one() {
+	link=$1
+	target=$2
+	if is_ours "$link" "$target"; then
+		echo "$link is already linked to $target"
+		return 0
+	fi
+	ln -s -- "$target" "$link"
+	echo "linked $link -> $target"
+}
+
+status=0
+check "$link_dir/whois" "$bin_dir/whois-rmoriz" || status=1
+check "$link_dir/mkpasswd" "$bin_dir/mkpasswd-rmoriz" || status=1
+if [ "$status" -ne 0 ]; then
+	exit 1
+fi
+
+link_one "$link_dir/whois" "$bin_dir/whois-rmoriz"
+link_one "$link_dir/mkpasswd" "$bin_dir/mkpasswd-rmoriz"

@@ -41,9 +41,11 @@ override_dh_auto_build:
 override_dh_auto_test:
 
 override_dh_auto_install:
-	install -d debian/whois-rmoriz/usr/bin
+	install -d debian/whois-rmoriz/usr/bin debian/whois-rmoriz/usr/sbin
 	install -m 0755 target/release/whois debian/whois-rmoriz/usr/bin/whois-rmoriz
 	install -m 0755 target/release/mkpasswd debian/whois-rmoriz/usr/bin/mkpasswd-rmoriz
+	install -m 0755 debian/link-whois-rmoriz debian/whois-rmoriz/usr/sbin/link-whois-rmoriz
+	install -m 0755 debian/unlink-whois-rmoriz debian/whois-rmoriz/usr/sbin/unlink-whois-rmoriz
 
 override_dh_auto_clean:
 	dh_auto_clean

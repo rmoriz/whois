@@ -20,14 +20,22 @@ reachable as whois and mkpasswd:
   alias whois=whois-rmoriz
   alias mkpasswd=mkpasswd-rmoriz
 
-For a system-wide override, link the binaries into /usr/local/bin, which
-precedes /usr/bin in the default PATH and is not touched by package
-upgrades:
+For a system-wide override, run as root:
+
+  link-whois-rmoriz
+
+This creates /usr/local/bin/whois and /usr/local/bin/mkpasswd, which
+precede /usr/bin in the default PATH and are not touched by package
+upgrades. The command checks both paths first and refuses to replace a
+file or link it does not own. To get the C client back:
+
+  unlink-whois-rmoriz
+
+It removes only links that point at this package's binaries. The
+equivalent manual commands are:
 
   ln -s /usr/bin/whois-rmoriz /usr/local/bin/whois
   ln -s /usr/bin/mkpasswd-rmoriz /usr/local/bin/mkpasswd
-
-Remove those links to get the C client back.
 
 This package deliberately does not use update-alternatives for the
 /usr/bin/whois and /usr/bin/mkpasswd names. update-alternatives can only
