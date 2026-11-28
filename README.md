@@ -91,6 +91,31 @@ socket/errno semantics.
 Release binaries are built for Linux x86_64/aarch64 and macOS x86_64 on tags
 matching `v*`; Dependabot keeps Cargo and GitHub Actions dependencies current.
 
+## WHOIS vs RDAP
+
+Without an explicit mode, the first matching rule wins:
+
+1. `-h`/`--host`, `-p`/`--port`, `-I` or a RIPE flag → WHOIS
+2. a match in `whois.conf` → WHOIS
+3. the TLD appears in `data/rdap_defaults` → RDAP
+4. the TLD appears in the embedded IANA bootstrap → RDAP
+5. otherwise `guess_server()` → WHOIS
+
+`--whois` forces WHOIS and `--rdap` forces RDAP. In RDAP mode `-h` provides the
+base URL (scheme optional, default `https`) and `-p` is ignored; if no server is
+known the command fails with exit status 1. `--verbose`, `--no-recursion`, `-H`,
+`-V` and `--json` do not change the mode. Queries are normalized to punycode
+before the lookup, and there is no automatic fallback to WHOIS when an RDAP
+request fails.
+
+By default, RDAP responses are rendered as WHOIS-style `Key: value` output,
+prefixed with `%` comments stating that the data was interpolated and naming the
+RDAP source. Common fields are mapped: domain names, registry ID, the `port43`
+WHOIS server, registrar/abuse/registrant entities, events, status, nameservers,
+DNSSEC with DS/DNSKEY data, links, IDN variants, redactions and notices. Use
+`--json` to print the unmodified JSON body instead. HTTP errors go to stderr
+with status 1, network/TLS errors with status 2.
+
 ## Client identification
 
 - WHOIS sends `-V rmoriz/0.1.0` to RIPE-like servers (overridable with
