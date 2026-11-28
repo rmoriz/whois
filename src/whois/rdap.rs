@@ -114,12 +114,14 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
     );
     out.push_str(&format!("% RDAP source: {source}\n"));
     if let Some(class) = text(value, "objectClassName") {
-        out.push_str(&format!("% RDAP object: {class}\n"));
+        out.push_str("% RDAP object: ");
+        push_field_line(&mut out, &class);
     }
     if let Some(conformance) = value.get("rdapConformance").and_then(Value::as_array) {
         let names: Vec<&str> = conformance.iter().filter_map(Value::as_str).collect();
         if !names.is_empty() {
-            out.push_str(&format!("% RDAP conformance: {}\n", names.join(", ")));
+            out.push_str("% RDAP conformance: ");
+            push_field_line(&mut out, &names.join(", "));
         }
     }
     out.push('\n');
