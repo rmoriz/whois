@@ -1,4 +1,4 @@
-# whois — Rust port of Debian whois 5.6.6
+# whois — Enhanced Rust port of Debian whois
 
 A behaviour-compatible Rust reimplementation of the Debian `whois` client and
 `mkpasswd`. The goal is byte-identical output, exit codes and server selection.
