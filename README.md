@@ -109,10 +109,31 @@ overridden.
 
 ## Platforms
 
-Linux (x86_64 and aarch64) and macOS (x86_64) are built and tested in CI;
-FreeBSD is a best-effort build check. Windows is **not supported**: the port
-relies on Unix `getopt_long`, POSIX regex, signals, `iconv` and Unix domain
-socket/errno semantics.
+Linux (x86_64 and aarch64) and macOS (x86_64/aarch64) are built and tested in
+CI; FreeBSD, OpenBSD and NetBSD are best-effort native build checks. Windows is
+**not supported natively**: the port relies on Unix `getopt_long`, POSIX regex,
+signals, `iconv` and Unix socket/errno semantics.
+
+### Windows via WSL
+
+Use the Linux binary inside WSL — it is the same client, not a reduced port:
+
+```powershell
+wsl --install -d Ubuntu
+```
+
+```sh
+sudo apt install -y libidn2-0 libcrypt1
+curl -fsSLO https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-linux-gnu.tar.gz
+tar xzf whois-x86_64-unknown-linux-gnu.tar.gz
+mkdir -p ~/.local/bin
+install -m755 whois-x86_64-unknown-linux-gnu/whois \
+                whois-x86_64-unknown-linux-gnu/mkpasswd ~/.local/bin/
+whois nic.google
+```
+
+`~/.local/bin` must be on `PATH`; `/etc/whois.conf` and `~/.whois.conf` work as
+on Linux. WSL interop runs the binary, but there is no native `.exe` build.
 
 Release binaries are built for Linux x86_64/aarch64 and macOS x86_64/aarch64
 on tags matching `v*`. Every push to `main` that touches source, build files,

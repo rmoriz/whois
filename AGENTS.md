@@ -81,6 +81,9 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 ## Code style
 
 - Rust 2021; Unix-only. No async runtime and no CLI framework.
+- Windows is not a target: it has no `getopt_long`, POSIX regex, `iconv` or
+  `crypt(3)`. Documentation points Windows users at WSL with the Linux build
+  instead of a native port.
 - Keep FFI blocks small and documented. `unsafe` only around the C boundary.
 - `WHOIS_STATIC_SYSTEM_LIBS=1` links libidn2/libunistring statically (used for
   the macOS release tarballs). It must stay opt-in so distro builds keep
