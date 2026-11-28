@@ -16,7 +16,7 @@ Vcs-Browser: https://github.com/rmoriz/whois
 
 Package: whois-rmoriz
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends}, netbase
 Description: intelligent WHOIS client (Rust port)
  A behaviour-compatible Rust reimplementation of Debian's whois client
  and mkpasswd. The commands are installed as whois-rmoriz and
