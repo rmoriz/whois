@@ -54,17 +54,20 @@ See `debian/README.Debian` for the details.
 
 ## Building
 
+Rust 1.85 or newer is required; use rustup on distributions that ship an
+older toolchain.
+
 Debian/Ubuntu:
 
 ```sh
-apt install build-essential pkg-config libidn2-dev libcrypt-dev gettext
+apt install build-essential cargo pkg-config libidn2-dev libcrypt-dev gettext
 cargo build --release
 ```
 
 macOS:
 
 ```sh
-brew install libidn2 libxcrypt gettext pkg-config
+brew install libidn2 libxcrypt gettext pkg-config rust
 cargo build --release
 ```
 
