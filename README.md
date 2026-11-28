@@ -119,22 +119,26 @@ with status 1, network/TLS errors with status 2.
 ## Updating data lists
 
 `data/` is the source of truth for the generated tables; `reference/` is only
-the frozen 5.6.6 C reference. For the ASN table:
+the frozen 5.6.6 C reference. The ASN table is generated from three layers:
+
+1. the IANA 16-bit and 32-bit AS number registries,
+2. the five RIR `delegated-*-extended-latest` files (legacy allocations,
+   transfers and reserved ASNs),
+3. `data/asn_overrides` for NIR and military ranges.
 
 ```sh
-scripts/update-as-list.sh              # current upstream master
-scripts/update-as-list.sh path/to/list # local file
+scripts/update-as-list.sh
 ```
 
-The format is `first last server`, or `a.b c.d server` for 32-bit ranges.
-`server` is either a hostname or a shorthand (`ripe` → `whois.ripe.net`;
-`apnic`, `arin`, `lacnic`, `afrinic`, …). Ranges must be sorted by their upper
-bound — `build.rs` rejects unsorted input. Keep the catch-all and private ASN
-blocks in place. The script then runs `cargo test --test tables`, which
-regenerates the table and compares it with `data/as_del_list`.
+The script downloads the IANA CSV snapshots and the RIR statistics (the latter
+stay in `data/sources/rir/` and are gitignored), regenerates
+`data/as_del_list`, prints a semantic diff against the previous table and runs
+`cargo test --test tables`. Use `scripts/generate-as-list.py --no-rir` for an
+IANA-only run.
 
-Allocations that upstream has not picked up yet can be added manually; rerun
-`cargo test --test tables` afterwards.
+Ranges are emitted sorted by their upper bound; `build.rs` rejects unsorted
+input. Keep NIR/military exceptions in `data/asn_overrides`, not in the
+generated file.
 
 ## Emoji domains
 

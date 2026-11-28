@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Generate data/as_del_list from IANA snapshots and curated overrides.
 
-Prototype status: the IANA registry and the curated NIR/military overrides are
-implemented; overlay of the RIR delegated-stats files is not wired in yet.
+The IANA registry provides the base allocation, the RIR delegated-stats files
+correct legacy/transfer deviations, and data/asn_overrides carries the NIR and
+military exceptions on top.
 """
 
 from __future__ import annotations
@@ -32,6 +33,14 @@ RIR_BY_HOST = {
 }
 
 RIR_SHORTHANDS = {"ripe", "apnic", "arin", "lacnic", "afrinic"}
+
+RIR_FILES = {
+    "delegated-ripencc-extended-latest": "ripe",
+    "delegated-apnic-extended-latest": "apnic",
+    "delegated-arin-extended-latest": "arin",
+    "delegated-lacnic-extended-latest": "lacnic",
+    "delegated-afrinic-extended-latest": "afrinic",
+}
 
 
 @dataclass(frozen=True)
@@ -106,6 +115,45 @@ def read_iana(path: Path, skip_16bit: bool) -> list[Range]:
                 # client reports UnknownAllocation.
                 continue
             ranges.append(Range(start, end, server, "iana"))
+    return ranges
+
+
+def read_rir_stats(directory: Path) -> list[Range]:
+    if not directory.is_dir():
+        print(f"warning: {directory} is missing; using IANA data only", file=sys.stderr)
+        return []
+    ranges: list[Range] = []
+    for filename, server in RIR_FILES.items():
+        path = directory / filename
+        if not path.exists():
+            print(f"warning: {path} is missing; skipping {server}", file=sys.stderr)
+            continue
+        records: list[tuple[int, int]] = []
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if line.startswith("#"):
+                    continue
+                fields = line.rstrip("\n").split("|")
+                if len(fields) < 7 or fields[2] != "asn":
+                    continue
+                if fields[6] not in ("allocated", "assigned", "reserved"):
+                    continue
+                start = int(fields[3])
+                count = int(fields[4])
+                records.append((start, start + count - 1))
+        records.sort()
+        for start, end in records:
+            if (
+                ranges
+                and ranges[-1].server == server
+                and ranges[-1].end + 1 >= start
+            ):
+                previous = ranges[-1]
+                ranges[-1] = Range(
+                    previous.start, max(previous.end, end), server, "rir"
+                )
+            else:
+                ranges.append(Range(start, end, server, "rir"))
     return ranges
 
 
@@ -253,6 +301,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sources", type=Path, default=root / "data/sources")
     parser.add_argument("--overrides", type=Path, default=root / "data/asn_overrides")
+    parser.add_argument("--rir-stats", type=Path, default=root / "data/sources/rir")
+    parser.add_argument("--no-rir", action="store_true")
     parser.add_argument("--output", type=Path, default=root / "data/as_del_list")
     parser.add_argument("--diff-against", type=Path)
     parser.add_argument("--check", action="store_true")
@@ -260,6 +310,8 @@ def main() -> int:
 
     base = read_iana(args.sources / "as-numbers-1.csv", skip_16bit=False)
     base += read_iana(args.sources / "as-numbers-2.csv", skip_16bit=True)
+    if not args.no_rir:
+        base = resolve(base, read_rir_stats(args.rir_stats))
     overrides = read_overrides(args.overrides)
     ranges = resolve(base, overrides)
     text = render(ranges)
