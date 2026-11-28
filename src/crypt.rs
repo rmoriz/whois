@@ -4,7 +4,7 @@
 #[cfg(have_libxcrypt)]
 mod backend {
     use std::ffi::{CStr, CString};
-    use std::os::raw::{c_char, c_int, c_ulong, c_void};
+    use std::os::raw::{c_char, c_int, c_ulong};
 
     extern "C" {
         #[link_name = "crypt"]
@@ -51,10 +51,9 @@ mod backend {
         if result.is_null() {
             return None;
         }
+        // `crypt_gensalt` returns a pointer into a static buffer that
+        // libxcrypt overwrites on the next call; it must not be freed.
         let bytes = unsafe { CStr::from_ptr(result) }.to_bytes().to_vec();
-        unsafe {
-            libc::free(result as *mut c_void);
-        }
         Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 }
@@ -79,4 +78,13 @@ pub fn crypt(password: &[u8], salt: &str) -> Option<String> {
         .position(|&byte| byte == 0)
         .unwrap_or(password.len());
     backend::crypt(&password[..end], salt)
+}
+
+#[cfg(all(test, have_libxcrypt))]
+mod tests {
+    #[test]
+    fn gensalt_returns_a_usable_salt() {
+        let salt = super::gensalt(Some("$1$"), 0, &[7u8; 64]).expect("crypt_gensalt");
+        assert!(salt.starts_with("$1$"), "{salt}");
+    }
 }
