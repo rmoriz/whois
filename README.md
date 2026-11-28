@@ -16,6 +16,9 @@ Prebuilt binaries are attached to the rolling
 | Linux aarch64 | [`whois-aarch64-unknown-linux-gnu.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-unknown-linux-gnu.tar.gz) |
 | macOS Intel | [`whois-x86_64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-apple-darwin.tar.gz) |
 | macOS Apple silicon | [`whois-aarch64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-apple-darwin.tar.gz) |
+| FreeBSD amd64 | [`whois-x86_64-unknown-freebsd.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-freebsd.tar.gz) |
+| OpenBSD amd64 | [`whois-x86_64-unknown-openbsd.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-openbsd.tar.gz) |
+| NetBSD amd64 | [`whois-x86_64-unknown-netbsd.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-netbsd.tar.gz) |
 
 Verify with [`SHA256SUMS`](https://github.com/rmoriz/whois/releases/latest/download/SHA256SUMS).
 
@@ -147,6 +150,8 @@ The macOS tarballs are self-contained: libidn2 and libunistring are linked
 statically, so only the system `libiconv` and `libSystem` remain
 (`WHOIS_STATIC_SYSTEM_LIBS=1` enables this when building locally). The Linux
 tarballs link `libidn2` and `libcrypt` dynamically, like Debian's own package.
+The BSD tarballs are native VM builds for amd64 and need `libidn2` at runtime
+(`pkg install libidn2` / `pkg_add libidn2`).
 
 ## WHOIS vs RDAP
 

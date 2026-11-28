@@ -70,6 +70,91 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  freebsd:
+    runs-on: ubuntu-latest
+    # Best effort: a flaky VM must not cost the Linux and macOS assets.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y rust pkgconf libidn2
+          run: |
+            set -eu
+            export CARGO_TARGET_DIR=/tmp/target
+            name=whois-x86_64-unknown-freebsd
+            cargo build --release --locked
+            mkdir -p "staging/$name/man" "staging/$name/completions" dist
+            cp "/tmp/target/release/whois" "/tmp/target/release/mkpasswd" "staging/$name/"
+            cp README.md "staging/$name/"
+            cp man/whois.1 man/whois.conf.5 man/mkpasswd.1 "staging/$name/man/"
+            cp completions/whois.bash completions/mkpasswd.bash "staging/$name/completions/"
+            tar -czf "dist/$name.tar.gz" -C staging "$name"
+            ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-x86_64-unknown-freebsd
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  openbsd:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg_add rust libidn2 pkgconf
+          run: |
+            set -eu
+            export CARGO_TARGET_DIR=/tmp/target
+            name=whois-x86_64-unknown-openbsd
+            cargo build --release --locked
+            mkdir -p "staging/$name/man" "staging/$name/completions" dist
+            cp "/tmp/target/release/whois" "/tmp/target/release/mkpasswd" "staging/$name/"
+            cp README.md "staging/$name/"
+            cp man/whois.1 man/whois.conf.5 man/mkpasswd.1 "staging/$name/man/"
+            cp completions/whois.bash completions/mkpasswd.bash "staging/$name/completions/"
+            tar -czf "dist/$name.tar.gz" -C staging "$name"
+            ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-x86_64-unknown-openbsd
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  netbsd:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg_add rust libidn2 pkgconf
+          run: |
+            set -eu
+            export CARGO_TARGET_DIR=/tmp/target
+            name=whois-x86_64-unknown-netbsd
+            cargo build --release --locked
+            mkdir -p "staging/$name/man" "staging/$name/completions" dist
+            cp "/tmp/target/release/whois" "/tmp/target/release/mkpasswd" "staging/$name/"
+            cp README.md "staging/$name/"
+            cp man/whois.1 man/whois.conf.5 man/mkpasswd.1 "staging/$name/man/"
+            cp completions/whois.bash completions/mkpasswd.bash "staging/$name/completions/"
+            tar -czf "dist/$name.tar.gz" -C staging "$name"
+            ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-x86_64-unknown-netbsd
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: build
