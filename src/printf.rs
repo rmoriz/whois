@@ -59,7 +59,9 @@ pub fn format_bytes(fmt: &str, args: &[Arg<'_>]) -> Vec<u8> {
                 position += 1;
                 match args.get(argument).copied() {
                     Some(Arg::Int(value)) => out.extend_from_slice(value.to_string().as_bytes()),
-                    Some(Arg::UInt(value)) => out.extend_from_slice(value.to_string().as_bytes()),
+                    Some(Arg::UInt(value)) => {
+                        out.extend_from_slice((value as u32 as i32).to_string().as_bytes())
+                    }
                     _ => out.extend_from_slice(b"%d"),
                 }
                 argument += 1;
@@ -68,7 +70,9 @@ pub fn format_bytes(fmt: &str, args: &[Arg<'_>]) -> Vec<u8> {
                 position += 1;
                 match args.get(argument).copied() {
                     Some(Arg::UInt(value)) => out.extend_from_slice(value.to_string().as_bytes()),
-                    Some(Arg::Int(value)) => out.extend_from_slice(value.to_string().as_bytes()),
+                    Some(Arg::Int(value)) => {
+                        out.extend_from_slice((value as u32).to_string().as_bytes())
+                    }
                     _ => out.extend_from_slice(b"%u"),
                 }
                 argument += 1;
@@ -105,5 +109,14 @@ mod tests {
     fn percent_c_converts_like_printf_unsigned_char() {
         assert_eq!(format_bytes("%c", &[Arg::Int(-2)]), b"\xfe".to_vec());
         assert_eq!(format_bytes("%c", &[Arg::Char('\u{e9}')]), b"\xe9".to_vec());
+    }
+
+    #[test]
+    fn signed_and_unsigned_arguments_are_reinterpreted_like_c() {
+        assert_eq!(format_bytes("%u", &[Arg::Int(-1)]), b"4294967295".to_vec());
+        assert_eq!(
+            format_bytes("%d", &[Arg::UInt(u64::from(u32::MAX))]),
+            b"-1".to_vec()
+        );
     }
 }
