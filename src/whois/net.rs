@@ -234,37 +234,28 @@ unsafe fn connect_with_timeout(
         return if rc == 0 { Ok(()) } else { Err(connect_error) };
     }
 
-    let mut write_set: libc::fd_set = unsafe { std::mem::zeroed() };
-    unsafe {
-        libc::FD_ZERO(&mut write_set);
-        libc::FD_SET(fd, &mut write_set);
-    }
-    let mut timeval = libc::timeval {
-        tv_sec: timeout as libc::time_t,
-        tv_usec: 0,
+    // poll(2) has no FD_SETSIZE limit; FD_SET on an fd >= 1024 would write
+    // past the stack-allocated fd_set.
+    let mut pollfd = libc::pollfd {
+        fd,
+        events: libc::POLLOUT,
+        revents: 0,
     };
+    let millis = timeout.saturating_mul(1000);
 
-    let mut selected;
+    let mut ready;
     loop {
-        selected = unsafe {
-            libc::select(
-                fd + 1,
-                std::ptr::null_mut(),
-                &mut write_set,
-                std::ptr::null_mut(),
-                &mut timeval,
-            )
-        };
-        if selected < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+        ready = unsafe { libc::poll(&mut pollfd, 1, millis) };
+        if ready < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
             continue;
         }
         break;
     }
 
-    if selected == 0 {
+    if ready == 0 {
         return Err(io::Error::from_raw_os_error(libc::ETIMEDOUT));
     }
-    if selected < 0 {
+    if ready < 0 {
         return Err(io::Error::last_os_error());
     }
 
