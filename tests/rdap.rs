@@ -247,8 +247,8 @@ fn rdap_renders_extended_fields() {
         "DS Data: 2371 13 2 ABCD",
         "RDAP Link: self https://rdap.example/domain/xn--mnchen-3ya.de",
         "IDN Variant: xn--mnchen-3ya.de (registered)",
-        "% Redacted: Registrant Contact",
-        "% Redaction path: $.entities[0]",
+        "% Registry redaction: Registrant Contact",
+        "% Registry redaction path: $.entities[0]",
     ] {
         assert!(
             stdout.contains(expected),

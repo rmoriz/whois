@@ -306,12 +306,15 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
 
     if let Some(redacted) = value.get("redacted").and_then(Value::as_array) {
         for item in redacted {
-            comment(&mut out, &format!("Redacted: {}", redacted_name(item)));
+            comment(
+                &mut out,
+                &format!("Registry redaction: {}", redacted_name(item)),
+            );
             if let Some(reason) = item.get("reason").and_then(Value::as_str) {
                 comment(&mut out, reason);
             }
             if let Some(path) = item.get("prePath").and_then(Value::as_str) {
-                comment(&mut out, &format!("Redaction path: {path}"));
+                comment(&mut out, &format!("Registry redaction path: {path}"));
             }
         }
     }

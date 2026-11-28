@@ -116,6 +116,11 @@ DNSSEC with DS/DNSKEY data, links, IDN variants, redactions and notices. Use
 `--json` to print the unmodified JSON body instead. HTTP errors go to stderr
 with status 1, network/TLS errors with status 2.
 
+`% Registry redaction: …` lines come from the registry's RDAP `redacted`
+metadata (e.g. GDPR/ICANN redaction); the client does not remove fields itself.
+The text rendering is a curated view, so use `--json` to see every field the
+server actually returned.
+
 ## Updating data lists
 
 `data/` is the source of truth for the generated tables; `reference/` is only
