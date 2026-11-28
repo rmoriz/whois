@@ -95,6 +95,8 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 ## Git
 
 - Branch: `main`; remote `origin https://github.com/rmoriz/whois.git`.
+- Releases: tags `v*` publish versioned assets; every source push also moves
+  the rolling `latest` release. Asset names are `whois-<target>.tar.gz`.
 - Commit messages explain why, not just what.
 - Do not add `Co-Authored-By: Claude` or other agent trailers.
 - Keep `Cargo.lock`, `data/sources/*.csv`, `data/sources/*.tsv.gz` and

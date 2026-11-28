@@ -88,11 +88,13 @@ FreeBSD is a best-effort build check. Windows is **not supported**: the port
 relies on Unix `getopt_long`, POSIX regex, signals, `iconv` and Unix domain
 socket/errno semantics.
 
-Release binaries are built for Linux x86_64/aarch64 and macOS x86_64 on tags
-matching `v*`. Every push to `main` that touches source, build files, data or
-translations additionally refreshes the rolling `snapshot` pre-release with the
-same tarballs (plus `SHA256SUMS`), so the latest `main` build is always
-downloadable. Dependabot keeps Cargo and GitHub Actions dependencies current.
+Release binaries are built for Linux x86_64/aarch64 and macOS x86_64/aarch64
+on tags matching `v*`. Every push to `main` that touches source, build files,
+data or translations also refreshes a rolling `latest` release. Assets use
+stable target names (`whois-<target>.tar.gz`), so
+`/releases/latest/download/whois-x86_64-apple-darwin.tar.gz` always points at
+the newest build, just like a versioned release. `SHA256SUMS` ships alongside.
+Dependabot keeps Cargo and GitHub Actions dependencies current.
 
 The macOS tarballs are self-contained: libidn2 and libunistring are linked
 statically, so only the system `libiconv` and `libSystem` remain

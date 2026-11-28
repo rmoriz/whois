@@ -18,7 +18,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: binaries-snapshot
+  group: binaries-latest
   cancel-in-progress: false
 
 env:
@@ -30,15 +30,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: linux-x86_64
-            os: ubuntu-latest
+          - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-          - name: linux-aarch64
-            os: ubuntu-24.04-arm
+          - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          - name: macos-x86_64
-            os: macos-15-intel
+          - os: macos-15-intel
             target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -63,27 +62,33 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          mkdir -p dist/man dist/completions
-          cp "target/${{ matrix.target }}/release/whois" dist/
-          cp "target/${{ matrix.target }}/release/mkpasswd" dist/
-          cp README.md dist/
-          cp man/whois.1 man/whois.conf.5 man/mkpasswd.1 dist/man/
-          cp completions/whois.bash completions/mkpasswd.bash dist/completions/
-          tar -C dist -czf "whois-${version}-${{ matrix.name }}.tar.gz" .
+          set -euo pipefail
+          # Stable asset names keep /releases/latest/download/<name> valid.
+          name="whois-${{ matrix.target }}"
+          mkdir -p "staging/${name}" dist
+          cp "target/${{ matrix.target }}/release/whois" "staging/${name}/"
+          cp "target/${{ matrix.target }}/release/mkpasswd" "staging/${name}/"
+          cp README.md "staging/${name}/"
+          mkdir -p "staging/${name}/man" "staging/${name}/completions"
+          cp man/whois.1 man/whois.conf.5 man/mkpasswd.1 "staging/${name}/man/"
+          cp completions/whois.bash completions/mkpasswd.bash "staging/${name}/completions/"
+          tar -czf "dist/${name}.tar.gz" -C staging "${name}"
+          ls -l dist
 
       - uses: actions/upload-artifact@v7
         with:
-          name: binaries-${{ matrix.name }}
-          path: whois-*.tar.gz
-          retention-days: 7
+          name: dist-${{ matrix.target }}
+          path: dist/*
           if-no-files-found: error
+          retention-days: 14
 
-  snapshot:
+  publish:
     needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v8
         with:
@@ -91,22 +96,39 @@ jobs:
           merge-multiple: true
 
       - name: Checksums
-        working-directory: dist
-        run: sha256sum *.tar.gz > SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
+            | sort -z | xargs -0 sha256sum > SHA256SUMS
+          cat SHA256SUMS
 
-      - uses: softprops/action-gh-release@v2
-        with:
-          # Rolling pre-release that always points at the last source build.
-          tag_name: snapshot
-          name: Development snapshot
-          prerelease: true
-          make_latest: false
-          overwrite_files: true
-          body: |
-            Automatic build of `main` at ${{ github.sha }}.
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # One rolling release whose tag follows main. It is a regular
+          # release, so GitHub shows it on the repository page and
+          # /releases/latest/download/<asset> keeps working.
+          tag="latest"
+          short="$(git rev-parse --short "$GITHUB_SHA")"
+          title="Latest build (${short})"
+          notes="Rolling build of \`main\` at ${GITHUB_SHA}. Rebuilt on every push touching source, build files, data or translations; this tag and release move with it. The project version stays 0.1.0. For fixed versions use a \`v*\` tag."
 
-            These binaries track the latest source and data lists; they are not
-            a tagged release. The project version stays `0.1.0`.
-          files: |
-            dist/*.tar.gz
-            dist/SHA256SUMS
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$tag" "$GITHUB_SHA"
+          git push --force origin "refs/tags/$tag"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Replace the asset set so removed or renamed files do not linger.
+            gh release view "$tag" --json assets --jq '.assets[].name' |
+              while IFS= read -r asset; do
+                [ -n "$asset" ] && gh release delete-asset "$tag" "$asset" --yes
+              done
+            gh release edit "$tag" --title "$title" --notes "$notes" --prerelease=false --latest
+          else
+            gh release create "$tag" --title "$title" --notes "$notes" --latest
+          fi
+          gh release upload "$tag" dist/* --clobber
