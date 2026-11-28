@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    ignore:
+      # idna >= 1 pulls ICU and needs rustc >= 1.88; MSRV is 1.85.
+      - dependency-name: "idna"
+        update-types:
+          - version-update:semver-major
     groups:
       cargo-minor:
         patterns:
@@ -18,3 +23,6 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    ignore:
+      # The ref is a toolchain version, not an action release.
+      - dependency-name: "dtolnay/rust-toolchain"
