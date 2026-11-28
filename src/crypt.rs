@@ -70,4 +70,13 @@ mod backend {
     }
 }
 
-pub use backend::{crypt, gensalt};
+pub use backend::gensalt;
+
+/// `crypt(3)` stops at the first NUL; do the same before either backend.
+pub fn crypt(password: &[u8], salt: &str) -> Option<String> {
+    let end = password
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(password.len());
+    backend::crypt(&password[..end], salt)
+}

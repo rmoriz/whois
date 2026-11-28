@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn bin() -> Command {
@@ -120,4 +121,22 @@ fn version_names_project_upstream_and_license() {
         String::from_utf8_lossy(&output.stdout),
         "mkpasswd/rmoriz 0.1.0\n\nBased on mkpasswd from whois 5.6.6 by Marco d'Itri.\n\nCopyright (C) 2026 Roland Moriz\nhttps://github.com/rmoriz/whois\n\nLicense GPL-2.0-or-later.\n"
     );
+}
+
+#[test]
+fn nul_in_password_is_ignored_like_crypt() {
+    let mut child = bin()
+        .args(["-m", "md5crypt", "-S", "abcdefgh", "-s"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"secret\0junk\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.stdout, b"$1$abcdefgh$cHJi5PXp/ki/ktXzqlk6I1\n");
 }
