@@ -43,7 +43,9 @@ sudo apt install ./whois-rmoriz_<version>_amd64.deb
 ```
 
 They install `whois-rmoriz` and `mkpasswd-rmoriz` next to Debian's `whois`
-package; see `debian/README.Debian` for the details.
+package. To make the port the default `whois` and `mkpasswd` system-wide, run
+`sudo link-whois-rmoriz`; `sudo unlink-whois-rmoriz` removes the links again.
+See `debian/README.Debian` for the details.
 
 ## Building
 
