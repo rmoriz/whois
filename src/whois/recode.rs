@@ -5,9 +5,13 @@ use std::ffi::CString;
 use std::io;
 use std::os::raw::{c_char, c_int, c_void};
 
-#[cfg_attr(target_os = "macos", link(name = "iconv"))]
+#[cfg_attr(any(target_os = "macos", target_os = "openbsd"), link(name = "iconv"))]
 extern "C" {
+    // OpenBSD has no iconv in libc; its libiconv package exports the GNU
+    // names, which `<iconv.h>` normally hides behind macros.
+    #[cfg_attr(target_os = "openbsd", link_name = "libiconv_open")]
     fn iconv_open(tocode: *const c_char, fromcode: *const c_char) -> *mut c_void;
+    #[cfg_attr(target_os = "openbsd", link_name = "libiconv")]
     fn iconv(
         cd: *mut c_void,
         inbuf: *mut *mut c_char,
@@ -15,6 +19,7 @@ extern "C" {
         outbuf: *mut *mut c_char,
         outbytesleft: *mut usize,
     ) -> usize;
+    #[cfg_attr(target_os = "openbsd", link_name = "libiconv_close")]
     fn iconv_close(cd: *mut c_void) -> c_int;
 }
 
