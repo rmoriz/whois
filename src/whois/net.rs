@@ -72,10 +72,7 @@ impl Connection {
         if rc != 0 {
             if rc == libc::EAI_SYSTEM {
                 let code = io::Error::last_os_error().raw_os_error().unwrap_or(0);
-                return Err(getaddrinfo_error(
-                    host,
-                    &crate::error::strerror_bytes(code),
-                ));
+                return Err(getaddrinfo_error(host, &crate::error::strerror_bytes(code)));
             }
             let pointer = unsafe { libc::gai_strerror(rc) };
             let detail = if pointer.is_null() {
