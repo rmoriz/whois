@@ -46,7 +46,7 @@ pub fn run(cli: Cli) -> i32 {
     let query = cli.query.clone();
     let flags = &cli.flags;
 
-    let config_match = if cli.server.is_none() {
+    let config_match = if cli.server.is_none() && cli.mode != Some(QueryMode::Rdap) {
         config::match_config_file(&query)
     } else {
         None
