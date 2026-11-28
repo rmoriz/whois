@@ -4,14 +4,33 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+sources="$root/data/sources"
 tmpdir=$(mktemp -d)
-trap 'rm -rf "$tmpdir"' EXIT
-mkdir -p "$root/data/sources"
+trap 'rm -rf "$tmpdir"; rm -f "$sources/".*.staging' EXIT
+mkdir -p "$sources"
 
-curl -fsSL https://www.iana.org/assignments/as-numbers/as-numbers-1.csv \
-  -o "$root/data/sources/as-numbers-1.csv"
-curl -fsSL https://www.iana.org/assignments/as-numbers/as-numbers-2.csv \
-  -o "$root/data/sources/as-numbers-2.csv"
+fetch() {
+  curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 300 \
+    --proto '=https' "$1" -o "$2"
+}
+
+require_records() {
+  file=$1
+  minimum=$2
+  count=$(grep -c -v '^#' "$file" || true)
+  if [ "$count" -lt "$minimum" ]; then
+    echo "refusing to install $file: $count records (expected >= $minimum)" >&2
+    exit 1
+  fi
+}
+
+for number in 1 2; do
+  name="as-numbers-$number.csv"
+  fetch "https://www.iana.org/assignments/as-numbers/$name" "$tmpdir/$name"
+  require_records "$tmpdir/$name" 100
+  cp "$tmpdir/$name" "$sources/.$name.staging"
+  mv "$sources/.$name.staging" "$sources/$name"
+done
 
 for entry in \
   "ripencc https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest" \
@@ -20,17 +39,22 @@ for entry in \
   "lacnic https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest" \
   "afrinic https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest"
 do
+  set -f
   set -- $entry
+  set +f
   name=$1
   url=$2
-  curl -fsSL "$url" -o "$tmpdir/$name"
+  fetch "$url" "$tmpdir/$name.csv"
   {
     printf '# extracted from %s\n' "$url"
     awk -F'|' \
       '$3=="asn" && ($7=="allocated" || $7=="assigned" || $7=="reserved") {
         print $4 "\t" $5 "\t" $7
-      }' "$tmpdir/$name"
-  } | gzip -n > "$root/data/sources/asn-$name.tsv.gz"
+      }' "$tmpdir/$name.csv"
+  } > "$tmpdir/asn-$name.tsv"
+  require_records "$tmpdir/asn-$name.tsv" 100
+  gzip -n -c "$tmpdir/asn-$name.tsv" > "$sources/.asn-$name.tsv.gz.staging"
+  mv "$sources/.asn-$name.tsv.gz.staging" "$sources/asn-$name.tsv.gz"
 done
 
 cd "$root"

@@ -85,10 +85,10 @@ checked first, followed by the embedded IANA bootstrap snapshot
 `scripts/update-rdap-bootstrap.sh`. `--whois`, `-h`, `-p`, `-I`, RIPE flags and
 `whois.conf` still force WHOIS.
 
-TLDs missing from the bootstrap — currently e.g. `.de` (DENIC) and `.ws`
-(whose published WHOIS server is intermittent, while `https://rdap.website.ws/`
-works) — need `-h` or an entry in the default table; otherwise they stay on
-WHOIS. Both are configured in `data/rdap_defaults`.
+TLDs missing from the bootstrap — currently e.g. `.de` (DENIC) — need `-h` or an
+entry in the default table; otherwise they stay on WHOIS. `.ws` (whose
+published WHOIS server is intermittent, while `https://rdap.website.ws/` works)
+is already covered by an entry there.
 
 `data/rdap_defaults` is an opt-in table `tld<TAB>base-url` compiled into a
 lookup table at build time:
@@ -100,8 +100,8 @@ com	https://rdap.verisign.com/com/v1/
 
 After adding an entry and running `cargo build`, `whois example.de` uses RDAP
 automatically, unless `-h`/`-p`/`-I`/a RIPE flag/a `whois.conf` match forces
-WHOIS. The table is empty by default and serves as an override for TLDs that
-the IANA bootstrap does not know. IDN TLDs are entered as `xn--…`.
+WHOIS. The table only ships the `.ws` override and serves as an override for
+TLDs that the IANA bootstrap does not know. IDN TLDs are entered as `xn--…`.
 
 Currently only **domain** queries are supported. IP and ASN queries continue to
 use WHOIS; that would require the separate bootstrap registries

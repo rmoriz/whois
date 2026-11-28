@@ -17,11 +17,6 @@ on:
 permissions:
   contents: write
 
-# Only the newest commit should produce the rolling release.
-concurrency:
-  group: binaries-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   CARGO_TERM_COLOR: always
 
@@ -39,6 +34,12 @@ jobs:
             target: x86_64-apple-darwin
           - os: macos-15
             target: aarch64-apple-darwin
+    # Cancellation is per build job, not per workflow: a new push stops
+    # superseded builds without cancelling a publish that is already uploading
+    # the rolling release. The publish job has its own non-cancelling group.
+    concurrency:
+      group: binaries-${{ github.ref }}-${{ matrix.target }}
+      cancel-in-progress: true
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -87,6 +88,9 @@ jobs:
     runs-on: ubuntu-latest
     # Best effort: a flaky VM must not cost the Linux and macOS assets.
     continue-on-error: true
+    concurrency:
+      group: binaries-${{ github.ref }}-freebsd
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
       - uses: vmactions/freebsd-vm@v1
@@ -115,6 +119,9 @@ jobs:
   openbsd:
     runs-on: ubuntu-latest
     continue-on-error: true
+    concurrency:
+      group: binaries-${{ github.ref }}-openbsd
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
       - uses: vmactions/openbsd-vm@v1
@@ -143,6 +150,9 @@ jobs:
   netbsd:
     runs-on: ubuntu-latest
     continue-on-error: true
+    concurrency:
+      group: binaries-${{ github.ref }}-netbsd
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
       - uses: vmactions/netbsd-vm@v1
@@ -171,6 +181,10 @@ jobs:
   publish:
     needs: [build, freebsd, openbsd, netbsd]
     runs-on: ubuntu-latest
+    # Never cancel an upload halfway; a queued publish runs after this one.
+    concurrency:
+      group: binaries-publish-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -182,11 +196,25 @@ jobs:
           merge-multiple: true
 
       - name: Checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          mkdir -p previous
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/latest" >/dev/null 2>&1; then
+            gh release download latest --pattern SHA256SUMS --dir previous --clobber || true
+          fi
           cd dist
+          # shellcheck disable=SC2094 # find reads the directory; the file name is a filter
           find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
             | sort -z | xargs -0 sha256sum > SHA256SUMS
+          # A skipped BSD build keeps its previously published tarball; keep
+          # its checksum too instead of publishing an incomplete SHA256SUMS.
+          if [ -s ../previous/SHA256SUMS ]; then
+            awk 'NR == FNR { present[$2] = 1; print; next }
+                 !($2 in present)' SHA256SUMS ../previous/SHA256SUMS > merged
+            mv merged SHA256SUMS
+          fi
           cat SHA256SUMS
 
       - name: Publish rolling release
@@ -204,14 +232,18 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f "$tag" "$GITHUB_SHA"
-          git push --force origin "refs/tags/$tag"
 
-          if gh release view "$tag" >/dev/null 2>&1; then
-            # Asset names are stable, so --clobber replaces them. A skipped BSD
-            # build keeps its previous asset instead of dropping it.
-            gh release edit "$tag" --title "$title" --notes "$notes" --prerelease=false --latest
+          # Stage as a draft so /releases/latest never points at a release
+          # whose assets are still uploading, and move the tag only after the
+          # upload succeeded.
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" >/dev/null 2>&1; then
+            gh release edit "$tag" --draft
           else
-            gh release create "$tag" --title "$title" --notes "$notes" --latest
+            gh release create "$tag" --target "$GITHUB_SHA" --draft \
+              --title "$title" --notes "$notes"
           fi
           gh release upload "$tag" dist/* --clobber
+          git tag -f "$tag" "$GITHUB_SHA"
+          git push --force origin "refs/tags/$tag"
+          gh release edit "$tag" --draft=false --latest --prerelease=false \
+            --title "$title" --notes "$notes"

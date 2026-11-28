@@ -282,8 +282,8 @@ a registry used a different sequence, pass the `xn--` form directly.
 
 Port of whois 5.6.6. RDAP is available as an additional mode (`--rdap` is the
 default as soon as a server is known; `--whois` forces WHOIS; the IANA bootstrap
-is embedded). Per-TLD defaults live in `data/rdap_defaults` and are empty by
-default. Details, the bootstrap query and limitations:
+is embedded). Per-TLD defaults live in `data/rdap_defaults` and currently hold
+the `.ws` override. Details, the bootstrap query and limitations:
 [docs/rdap.md](docs/rdap.md), `scripts/rdap-tlds.sh`.
 
 ## Acknowledgements
