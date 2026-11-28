@@ -166,10 +166,17 @@ pub fn parse(
 }
 
 fn reset_getopt() {
+    // glibc needs optind = 0 for a full reinitialisation after a previous
+    // getopt_long call; BSD-style libcs reset with optind = 1 + optreset.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        optind = 0;
+    }
+    #[cfg(not(target_os = "linux"))]
     unsafe {
         optind = 1;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     unsafe {
         extern "C" {
             static mut optreset: libc::c_int;
