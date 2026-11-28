@@ -214,10 +214,13 @@ fn find_long_name(
         if !token.starts_with(b"--") || token.len() <= 2 {
             continue;
         }
-        let name = token[2..]
+        let Some(name) = token[2..]
             .split(|&b| b == b'=')
             .next()
-            .and_then(|name| std::str::from_utf8(name).ok())?;
+            .and_then(|name| std::str::from_utf8(name).ok())
+        else {
+            continue;
+        };
         let mut matches = defs.iter().filter(|def| def.name.starts_with(name));
         if let Some(first) = matches.next() {
             if matches.next().is_none() {
@@ -226,4 +229,24 @@ fn find_long_name(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{find_long_name, HasArg, OptDef};
+    use std::ffi::CString;
+
+    const DEFS: &[OptDef] = &[OptDef {
+        name: "diff-versions",
+        has_arg: HasArg::Required,
+        val: 11,
+    }];
+
+    #[test]
+    fn invalid_utf8_argument_does_not_hide_the_real_option() {
+        let option = CString::new("--diff-versions").unwrap();
+        let argument = CString::new(b"--caf\xe9".to_vec()).unwrap();
+        let pointers = [option.as_ptr() as *mut _, argument.as_ptr() as *mut _];
+        assert_eq!(find_long_name(&pointers, 2, DEFS), Some("diff-versions"));
+    }
 }
