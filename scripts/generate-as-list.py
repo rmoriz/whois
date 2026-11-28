@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import random
 import sys
 from dataclasses import dataclass
@@ -34,12 +35,12 @@ RIR_BY_HOST = {
 
 RIR_SHORTHANDS = {"ripe", "apnic", "arin", "lacnic", "afrinic"}
 
-RIR_FILES = {
-    "delegated-ripencc-extended-latest": "ripe",
-    "delegated-apnic-extended-latest": "apnic",
-    "delegated-arin-extended-latest": "arin",
-    "delegated-lacnic-extended-latest": "lacnic",
-    "delegated-afrinic-extended-latest": "afrinic",
+RIR_SNAPSHOTS = {
+    "asn-ripencc.tsv.gz": "ripe",
+    "asn-apnic.tsv.gz": "apnic",
+    "asn-arin.tsv.gz": "arin",
+    "asn-lacnic.tsv.gz": "lacnic",
+    "asn-afrinic.tsv.gz": "afrinic",
 }
 
 
@@ -123,23 +124,24 @@ def read_rir_stats(directory: Path) -> list[Range]:
         print(f"warning: {directory} is missing; using IANA data only", file=sys.stderr)
         return []
     ranges: list[Range] = []
-    for filename, server in RIR_FILES.items():
+    for filename, server in RIR_SNAPSHOTS.items():
         path = directory / filename
         if not path.exists():
             print(f"warning: {path} is missing; skipping {server}", file=sys.stderr)
             continue
         records: list[tuple[int, int]] = []
-        with path.open(encoding="utf-8", errors="replace") as handle:
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 if line.startswith("#"):
                     continue
-                fields = line.rstrip("\n").split("|")
-                if len(fields) < 7 or fields[2] != "asn":
+                fields = line.rstrip("\n").split("\t")
+                if len(fields) < 2:
                     continue
-                if fields[6] not in ("allocated", "assigned", "reserved"):
+                status = fields[2] if len(fields) > 2 else "allocated"
+                if status not in ("allocated", "assigned", "reserved"):
                     continue
-                start = int(fields[3])
-                count = int(fields[4])
+                start = int(fields[0])
+                count = int(fields[1])
                 records.append((start, start + count - 1))
         records.sort()
         for start, end in records:
@@ -301,7 +303,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sources", type=Path, default=root / "data/sources")
     parser.add_argument("--overrides", type=Path, default=root / "data/asn_overrides")
-    parser.add_argument("--rir-stats", type=Path, default=root / "data/sources/rir")
+    parser.add_argument("--rir-stats", type=Path, default=root / "data/sources")
     parser.add_argument("--no-rir", action="store_true")
     parser.add_argument("--output", type=Path, default=root / "data/as_del_list")
     parser.add_argument("--diff-against", type=Path)

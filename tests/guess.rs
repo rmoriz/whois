@@ -50,3 +50,21 @@ fn new_gtld_uses_nic_host() {
         ServerTarget::Host("whois.nic.xyz")
     );
 }
+
+#[test]
+fn ipv6_uses_iana_and_overrides() {
+    assert_eq!(
+        guess_server(b"2001:5000::1"),
+        ServerTarget::Host("whois.ripe.net")
+    );
+    assert_eq!(
+        guess_server(b"2610:100::1"),
+        ServerTarget::Host("whois.arin.net")
+    );
+    assert_eq!(
+        guess_server(b"2400:0100::1"),
+        ServerTarget::Host("whois.nic.or.kr")
+    );
+    assert_eq!(guess_server(b"2002:c000:0201::1"), ServerTarget::SixToFour);
+    assert_eq!(guess_server(b"2001:0::1"), ServerTarget::Teredo);
+}

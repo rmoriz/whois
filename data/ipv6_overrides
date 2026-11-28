@@ -1,0 +1,5 @@
+# Overrides for IPv6 prefixes whose server is not the RIR itself.
+# Keep the first-32-bit prefixes required by the C-compatible lookup.
+2001:0000::/32	teredo
+2002:0000::/16	6to4
+2400:0000::/20	whois.nic.or.kr

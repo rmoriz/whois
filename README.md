@@ -135,15 +135,26 @@ the frozen 5.6.6 C reference. The ASN table is generated from three layers:
 scripts/update-as-list.sh
 ```
 
-The script downloads the IANA CSV snapshots and the RIR statistics (the latter
-stay in `data/sources/rir/` and are gitignored), regenerates
+The script refreshes the IANA CSV snapshots and the compressed RIR ASN extracts
+(`data/sources/asn-*.tsv.gz`, together ~280 KB), regenerates
 `data/as_del_list`, prints a semantic diff against the previous table and runs
-`cargo test --test tables`. Use `scripts/generate-as-list.py --no-rir` for an
-IANA-only run.
+`cargo test --test tables`. The snapshots are committed, so
+`scripts/generate-as-list.py --check` verifies offline that the generated list
+is current; CI runs exactly that. Use `--no-rir` for an IANA-only run.
 
 Ranges are emitted sorted by their upper bound; `build.rs` rejects unsorted
 input. Keep NIR/military exceptions in `data/asn_overrides`, not in the
 generated file.
+
+The IPv6 table is generated separately from the IANA unicast assignments and
+`data/ipv6_overrides` (6to4, Teredo, KRNIC):
+
+```sh
+scripts/update-ip6-list.sh
+```
+
+It stays C-compatible and only emits prefixes up to /32, because the runtime
+compares the first 32 bits.
 
 ## Emoji domains
 

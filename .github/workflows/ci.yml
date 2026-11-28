@@ -52,6 +52,15 @@ jobs:
           prepare: pkg install -y rust pkgconf
           run: cargo check --locked --all-targets
 
+  data-lists:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: ./scripts/generate-as-list.py --check
+      - run: ./scripts/generate-ip6-list.py --check
+      - run: cargo test --locked --test tables
+
   golden:
     runs-on: ubuntu-latest
     steps:
