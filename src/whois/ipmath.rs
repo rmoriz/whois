@@ -65,9 +65,17 @@ impl<'a> Scan<'a> {
 
     fn hex(&mut self) -> Option<u32> {
         self.skip_ws();
-        if matches!(self.bytes.get(self.pos), Some(b'+') | Some(b'-')) {
-            self.pos += 1;
-        }
+        let negative = match self.bytes.get(self.pos) {
+            Some(b'-') => {
+                self.pos += 1;
+                true
+            }
+            Some(b'+') => {
+                self.pos += 1;
+                false
+            }
+            _ => false,
+        };
         if self.bytes[self.pos..].starts_with(b"0x") || self.bytes[self.pos..].starts_with(b"0X") {
             self.pos += 2;
         }
@@ -85,6 +93,8 @@ impl<'a> Scan<'a> {
         }
         if self.pos == start {
             None
+        } else if negative {
+            Some(value.wrapping_neg())
         } else {
             Some(value)
         }
@@ -296,4 +306,19 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{convert_6to4, convert_teredo};
+
+    #[test]
+    fn negative_hex_fields_are_negated_like_sscanf() {
+        // C: %x accepts a sign and negates the value modulo 2^32.
+        assert_eq!(convert_6to4(b"2002:-1:2:"), b"16777215.255.0.2".to_vec());
+        assert_eq!(
+            convert_teredo(b"2001:0000:4136:e378:8000:63bf:3fff:-1"),
+            b"192.0.16776960.0".to_vec()
+        );
+    }
 }
