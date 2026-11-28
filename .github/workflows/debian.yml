@@ -55,7 +55,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp ../whois-rmoriz_*.deb dist/
+          # Stable asset names keep /releases/latest/download/<name> valid;
+          # the package keeps its versioned metadata.
+          cp ../whois-rmoriz_*.deb "dist/whois-rmoriz_${{ inputs.arch }}.deb"
           sha256sum dist/*.deb
 
       - uses: actions/upload-artifact@v7
