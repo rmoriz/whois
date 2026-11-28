@@ -202,20 +202,6 @@ impl Drop for Connection {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::getaddrinfo_error;
-
-    #[test]
-    fn getaddrinfo_error_keeps_raw_host_bytes() {
-        let error = getaddrinfo_error(b"caf\xe9.invalid", b"Name or service not known");
-        assert_eq!(
-            error.as_bytes(),
-            b"getaddrinfo(caf\xe9.invalid): Name or service not known"
-        );
-    }
-}
-
 unsafe fn connect_with_timeout(
     fd: RawFd,
     address: *const libc::sockaddr,
@@ -363,5 +349,19 @@ fn close_socket() {
 fn write_stderr(bytes: &[u8]) {
     unsafe {
         let _ = libc::write(2, bytes.as_ptr().cast(), bytes.len());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::getaddrinfo_error;
+
+    #[test]
+    fn getaddrinfo_error_keeps_raw_host_bytes() {
+        let error = getaddrinfo_error(b"caf\xe9.invalid", b"Name or service not known");
+        assert_eq!(
+            error.as_bytes(),
+            b"getaddrinfo(caf\xe9.invalid): Name or service not known"
+        );
     }
 }

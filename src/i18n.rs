@@ -433,19 +433,6 @@ fn plural_index(expr: &str, nplurals: u32, n: u64) -> usize {
     (value as usize).min(nplurals.saturating_sub(1) as usize)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::plural_index;
-
-    #[test]
-    fn trailing_garbage_uses_the_default_rule() {
-        // `1;` parses as the constant 1 but the expression is not valid;
-        // the English fallback is index 0 for n == 1.
-        assert_eq!(plural_index("1;", 2, 1), 0);
-        assert_eq!(plural_index("1;", 2, 2), 1);
-    }
-}
-
 struct ExprParser<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -620,5 +607,18 @@ impl ExprParser<'_> {
                 0
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plural_index;
+
+    #[test]
+    fn trailing_garbage_uses_the_default_rule() {
+        // `1;` parses as the constant 1 but the expression is not valid;
+        // the English fallback is index 0 for n == 1.
+        assert_eq!(plural_index("1;", 2, 1), 0);
+        assert_eq!(plural_index("1;", 2, 2), 1);
     }
 }
