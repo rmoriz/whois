@@ -12,6 +12,11 @@ on:
       - "docs/**"
       - "LICENSE"
 
+# A newer push or pull request makes the running matrix obsolete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   LANG: C.UTF-8
   CARGO_TERM_COLOR: always

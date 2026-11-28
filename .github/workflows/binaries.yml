@@ -17,9 +17,10 @@ on:
 permissions:
   contents: write
 
+# Only the newest commit should produce the rolling release.
 concurrency:
-  group: binaries-latest
-  cancel-in-progress: false
+  group: binaries-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
