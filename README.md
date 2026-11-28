@@ -18,6 +18,8 @@ Prebuilt binaries are attached to the rolling
 | Linux aarch64 (Alpine/musl) | [`whois-aarch64-unknown-linux-musl.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-unknown-linux-musl.tar.gz) |
 | macOS Intel | [`whois-x86_64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-apple-darwin.tar.gz) |
 | macOS Apple silicon | [`whois-aarch64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-apple-darwin.tar.gz) |
+| Debian/Ubuntu amd64 | [`whois-rmoriz_amd64.deb`](https://github.com/rmoriz/whois/releases/latest/download/whois-rmoriz_amd64.deb) |
+| Debian/Ubuntu arm64 | [`whois-rmoriz_arm64.deb`](https://github.com/rmoriz/whois/releases/latest/download/whois-rmoriz_arm64.deb) |
 | FreeBSD amd64 | [`whois-x86_64-unknown-freebsd.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-freebsd.tar.gz) |
 | OpenBSD amd64 | [`whois-x86_64-unknown-openbsd.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-openbsd.tar.gz) |
 | NetBSD amd64 | [`whois-x86_64-unknown-netbsd.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-netbsd.tar.gz) |
@@ -39,8 +41,11 @@ Debian and Ubuntu packages for amd64 and arm64 are attached to the same
 releases:
 
 ```sh
-sudo apt install ./whois-rmoriz_<version>_amd64.deb
+curl -LO https://github.com/rmoriz/whois/releases/latest/download/whois-rmoriz_amd64.deb
+sudo apt install ./whois-rmoriz_amd64.deb
 ```
+
+Use `arm64` instead of `amd64` on ARM machines.
 
 They install `whois-rmoriz` and `mkpasswd-rmoriz` next to Debian's `whois`
 package. To make the port the default `whois` and `mkpasswd` system-wide, run
