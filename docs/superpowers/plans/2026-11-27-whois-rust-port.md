@@ -1,38 +1,38 @@
-# Rust-Port von Debian `whois` 5.6.6 — Implementierungsplan
+# Rust port of Debian `whois` 5.6.6 — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ein byte-genau verhaltensgleicher Rust-Nachbau von `whois` und `mkpasswd` 5.6.6, inklusive Datenlisten, Übersetzungen, Manpages und Completions.
+**Goal:** A byte-exact, behaviorally identical Rust reimplementation of `whois` and `mkpasswd` 5.6.6, including data lists, translations, manpages and completions.
 
-**Architecture:** Ein Cargo-Paket mit Library und zwei Binaries. Reine Logik (Tabellen, Parser, Mathe, Zustandsmaschinen) lebt in testbaren Modulen; die C-nahen Systemgrenzen (getopt, iconv, libidn2, libxcrypt, POSIX-Regex, Sockets, Signale) laufen über dünne FFI-Wrapper. Daten und Kataloge werden aus den unveränderten Originaldateien generiert bzw. eingebettet. Query-, Server- und Portpfade arbeiten mit Bytes, nicht mit `String`, damit Nicht-UTF-8-Eingaben exakt wie im C-Client behandelt werden.
+**Architecture:** One Cargo package with a library and two binaries. Pure logic (tables, parsers, math, state machines) lives in testable modules; the system boundaries close to C (getopt, iconv, libidn2, libxcrypt, POSIX regex, sockets, signals) run through thin FFI wrappers. Data and catalogs are generated from or embedded from the unmodified original files. Query, server and port paths work with bytes, not with `String`, so that non-UTF-8 input is handled exactly as in the C client.
 
-**Tech Stack:** Rust 2021 (MSRV 1.75), `libc`, `idna`, `pwhash`, `getrandom`; optionale Systembibliotheken `libidn2`, `libxcrypt`, `iconv`, POSIX `regcomp`. Keine Async-Runtime, kein CLI-Framework.
+**Tech Stack:** Rust 2021 (MSRV 1.85), `libc`, optional `idna` (`pure-idn`), `pwhash`, `getrandom`, `minreq`, `serde_json`; optional system libraries `libidn2`, `libxcrypt`, `iconv`, POSIX `regcomp`. No async runtime, no CLI framework.
 
 **Spec:** `docs/superpowers/specs/2026-11-27-whois-rust-port-design.md`
 
 ## Global Constraints
 
-- Lizenz GPL-2.0-or-later; jede neue Quelldatei beginnt mit `// SPDX-License-Identifier: GPL-2.0-or-later`.
-- Nur Unix (`#[cfg(unix)]` wo nötig). Linux/Debian ist die kanonische Referenz, macOS muss bauen und laufen.
-- Query, Server, Port, Antwortzeilen, Salt: `&[u8]`/`Vec<u8>`. `String` nur für Tabellenwerte, Übersetzungen, Fehlermeldungen und Dateipfade. Kein `to_string_lossy()` auf Nutzereingaben.
-- Ausgabe: jeder Pfad schreibt genau die Bytes des Originals; stdout wird nicht zusätzlich gepuffert; Exit-Codes 0/1/2 wie im C-Code; Fehlermeldungen auf stderr.
-- `data/`, `po/`, `man/`, `completions/` sind Kopien aus `reference/` und werden inhaltlich nicht verändert.
-- Kanonische Referenz ist der Debian-Build: `make CONFIG_FILE=<testpfad> HAVE_ICONV=1` plus gestagte `po/`-Kataloge, byte-genau verglichen im Debian-Container.
-- Keine Panics auf Nutzereingaben. `unwrap`/`expect` nur in Tests und nach erwiesenen Invarianten.
-- Systembibliotheken werden in `build.rs` per `pkg-config` erkannt und als `cargo:rustc-cfg` gesetzt; fehlen sie, greifen die Pure-Rust-Fallbacks.
-- Alle Tests laufen mit `cargo test`; Golden-Tests zusätzlich über `WHOIS_REF_DIR=<pfad>`.
+- License GPL-2.0-or-later; every new source file starts with `// SPDX-License-Identifier: GPL-2.0-or-later`.
+- Unix only (`#[cfg(unix)]` where needed). Linux/Debian is the canonical reference, macOS must build and run.
+- Query, server, port, response lines, salt: `&[u8]`/`Vec<u8>`. `String` only for table values, translations, error messages and file paths. No `to_string_lossy()` on user input.
+- Output: every path writes exactly the bytes of the original; stdout is not additionally buffered; exit codes 0/1/2 as in the C code; error messages on stderr.
+- `data/`, `po/`, `man/`, `completions/` are copies from `reference/` and are not changed in content.
+- The canonical reference is the Debian build: `make CONFIG_FILE=<testpath> HAVE_ICONV=1` plus staged `po/` catalogs, compared byte-exactly in the Debian container.
+- No panics on user input. `unwrap`/`expect` only in tests and after proven invariants.
+- System libraries are detected in `build.rs` via `pkg-config` and set as `cargo:rustc-cfg`; if they are missing, the pure-Rust fallbacks apply.
+- All tests run with `cargo test`; golden tests additionally via `WHOIS_REF_DIR=<path>`.
 
 ## Review Focus
 
-Diese fünf Eingabeklassen sind laut Spezifikation leicht zu übersehen und werden in den genannten Tasks mit Tests festgenagelt:
+These five input classes are easy to overlook according to the specification and are pinned down with tests in the named tasks:
 
-1. **Nicht-UTF-8-Queries** (z. B. Latin-1-Domain `b"m\xfcnchen.de"`): dürfen nirgends durch `String` verloren gehen — Task 4/5 und Task 15.
-2. **Zeilen über 1999 Byte und reine `\r`-Zeilenenden**: `fgets(buf, 2000)`-Chunking und Abschneiden am ersten `\r`/`\n` — Task 10 und Task 15.
-3. **Referral-Zustand über rekursive Queries** und Selbst-Referral-Schleifen: statischer FSM-Zustand bleibt prozessweit, `found` pro Query — Task 8 und Task 12.
-4. **`mkpasswd`-Salt-/Rounds-Randfälle**: `$6$rounds=…`, bcrypt-Log2, direkter `$…$`-Prefix, ungültige Länge/Zeichen — Task 13.
-5. **Locale-Verhalten**: `LANG=C`, `de_DE.UTF-8`, fuzzy/obsolete Katalog-Einträge, Pluralformen — Task 1 und Task 15.
+1. **Non-UTF-8 queries** (e.g. Latin-1 domain `b"m\xfcnchen.de"`): must not be lost anywhere through `String` — Task 4/5 and Task 15.
+2. **Lines over 1999 bytes and pure `\r` line endings**: `fgets(buf, 2000)` chunking and truncation at the first `\r`/`\n` — Task 10 and Task 15.
+3. **Referral state across recursive queries** and self-referral loops: static FSM state stays process-wide, `found` per query — Task 8 and Task 12.
+4. **`mkpasswd` salt/rounds edge cases**: `$6$rounds=…`, bcrypt log2, direct `$…$` prefix, invalid length/characters — Task 13.
+5. **Locale behavior**: `LANG=C`, `de_DE.UTF-8`, fuzzy/obsolete catalog entries, plural forms — Task 1 and Task 15.
 
-## Dateistruktur
+## File Structure
 
 ```
 Cargo.toml
@@ -40,12 +40,12 @@ build.rs
 Makefile
 README.md
 .gitignore
-data/                      # Kopien: *.list, ip_del_recovered.h, debian-changelog
-po/                        # Kopien der 16 .po-Dateien
+data/                      # copies: *.list, ip_del_recovered.h, debian-changelog
+po/                        # copies of the 16 .po files
 man/                       # whois.1, whois.conf.5, mkpasswd.1
 completions/               # whois.bash, mkpasswd.bash
 src/lib.rs
-src/version.rs             # generiert
+src/version.rs             # generated
 src/getopt.rs
 src/error.rs
 src/printf.rs
@@ -53,7 +53,7 @@ src/i18n.rs
 src/idn.rs
 src/crypt.rs
 src/whois/mod.rs
-src/whois/tables.rs        # generiert
+src/whois/tables.rs        # generated
 src/whois/target.rs
 src/whois/text.rs
 src/whois/ipmath.rs
@@ -94,22 +94,22 @@ scripts/build-reference.sh
 
 ---
 
-### Task 1: Gerüst, Version, i18n, printf, Fehlerroutinen
+### Task 1: Scaffold, version, i18n, printf, error routines
 
 **Files:**
 - Create: `Cargo.toml`, `.gitignore`, `build.rs`, `src/lib.rs`, `src/error.rs`, `src/printf.rs`, `src/i18n.rs`, `src/bin/whois.rs`, `src/bin/mkpasswd.rs`
 - Copy: `reference/debian/changelog` → `data/debian-changelog`; `reference/po/*.po` → `po/`
-- Test: `tests/i18n.rs` (neu)
+- Test: `tests/i18n.rs` (new)
 
 **Interfaces:**
 - Produces: `whois::VERSION: &str`, `whois::IDSTRING: &str`
 - Produces: `whois::i18n::set_locale()`, `whois::i18n::gettext(&str) -> Cow<'static, str>`, `whois::i18n::ngettext(&str, &str, u64) -> Cow<'static, str>`
-- Produces (testbar, ohne Env-Mutation): `whois::i18n::gettext_for(lang: &str, msgid: &str) -> Cow<'static, str>`, `whois::i18n::ngettext_for(lang: &str, singular: &str, plural: &str, n: u64) -> Cow<'static, str>`
-- Produces: `whois::i18n::codeset() -> String` (`nl_langinfo(CODESET)`, nach `set_locale`)
+- Produces (testable, without env mutation): `whois::i18n::gettext_for(lang: &str, msgid: &str) -> Cow<'static, str>`, `whois::i18n::ngettext_for(lang: &str, singular: &str, plural: &str, n: u64) -> Cow<'static, str>`
+- Produces: `whois::i18n::codeset() -> String` (`nl_langinfo(CODESET)`, after `set_locale`)
 - Produces: `whois::printf::Arg<'a> { Str(&'a str), Int(i64), UInt(u64), Char(char) }`, `whois::printf::format(fmt: &str, args: &[Arg]) -> String`
 - Produces: `whois::error::err_quit(msg: &str) -> !`, `whois::error::err_sys(prefix: &str) -> !`
 
-- [ ] **Step 1: Projekt anlegen und Referenzdaten kopieren**
+- [ ] **Step 1: Create the project and copy reference data**
 
 ```bash
 git init
@@ -120,9 +120,9 @@ cp reference/po/*.po po/
 
 `.gitignore`: `/target`, `/reference`, `tests/tmp`, `*.mo`.
 
-`Cargo.toml`: Paket `whois`, `edition = "2021"`, `rust-version = "1.75"`, `license = "GPL-2.0-or-later"`, Dependencies `libc = "0.2"`, `idna = "1"`, `pwhash = "1"`, `getrandom = "0.4"`, `[lib] name = "whois"`, `[[bin]] name = "whois" path = "src/bin/whois.rs"`, `[[bin]] name = "mkpasswd" path = "src/bin/mkpasswd.rs"`.
+`Cargo.toml`: package `whois`, `edition = "2021"`, `rust-version = "1.85"`, `license = "GPL-2.0-or-later"`, dependencies `libc = "0.2"`, `idna = { version = "0.5", optional = true }`, `pwhash = "1"`, `getrandom = "0.4"`, `[lib] name = "whois"`, `[[bin]] name = "whois" path = "src/bin/whois.rs"`, `[[bin]] name = "mkpasswd" path = "src/bin/mkpasswd.rs"`.
 
-- [ ] **Step 2: Fehlschlagende Tests für Version, i18n und printf schreiben**
+- [ ] **Step 2: Write failing tests for version, i18n and printf**
 
 ```rust
 // tests/i18n.rs
@@ -148,25 +148,25 @@ use whois::printf::{format, Arg};
 }
 ```
 
-- [ ] **Step 3: Tests laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 3: Run tests, confirm failure**
 
 Run: `cargo test --test i18n`
-Expected: FAIL, weil `whois::VERSION`, `printf` und `i18n` fehlen.
+Expected: FAIL, because `whois::VERSION`, `printf` and `i18n` are missing.
 
-- [ ] **Step 4: `build.rs` implementieren**
+- [ ] **Step 4: Implement `build.rs`**
 
-`build.rs` liest `data/debian-changelog`, wendet dieselbe Regex wie `reference/make_version_h.pl` an (`^whois\s+\(([^)]+)\)\s+\S+`, danach Entfernen von `build\d+`, `ubuntu\d+`, `~\S+`, `\+\S+` am Ende) und schreibt `OUT_DIR/version.rs` mit `pub const VERSION: &str` und `pub const IDSTRING: &str` (`Md` + Version). Zusätzlich erzeugt es `OUT_DIR/catalogs.rs` mit `pub static CATALOGS: &[(&str, &str)]` aus allen `po/*.po` (`include_str!` mit absolutem Pfad; Sprachcode = Dateistamm ohne `.po`, `pt_BR` bleibt `pt_BR`). Außerdem setzt es `cargo:rustc-env=CONFIG_FILE` auf `/etc/whois.conf`, falls nicht gesetzt, und erkennt per `pkg-config --exists libidn2` / `libxcrypt` die Cfgs `have_libidn2`, `have_libxcrypt`.
+`build.rs` reads `data/debian-changelog`, applies the same regex as `reference/make_version_h.pl` (`^whois\s+\(([^)]+)\)\s+\S+`, then removes `build\d+`, `ubuntu\d+`, `~\S+`, `\+\S+` at the end) and writes `OUT_DIR/version.rs` with `pub const VERSION: &str` and `pub const IDSTRING: &str` (`Md` + version). In addition it generates `OUT_DIR/catalogs.rs` with `pub static CATALOGS: &[(&str, &str)]` from all `po/*.po` (`include_str!` with absolute path; language code = file stem without `.po`, `pt_BR` stays `pt_BR`). It also sets `cargo:rustc-env=CONFIG_FILE` to `/etc/whois.conf` if not set, and detects the Cfgs `have_libidn2`, `have_libxcrypt` via `pkg-config --exists libidn2` / `libxcrypt`.
 
-- [ ] **Step 5: `printf`, `i18n`, `error` implementieren**
+- [ ] **Step 5: Implement `printf`, `i18n`, `error`**
 
-`printf::format` unterstützt in Reihenfolge `%s`, `%d`, `%c`, `%%`; jeder andere Platzhalter bleibt unverändert. `i18n` parst `.po`-Dateien beim ersten Zugriff (`OnceLock`), ignoriert `#~`-Zeilen und `#, fuzzy`-Einträge, versteht `msgid`/`msgstr`/`msgstr[n]` mit mehrzeiligen Strings und wertet `Plural-Forms` (`nplurals`/`plural`) mit einem kleinen Ausdrucksparser aus (`n`, Klammern, `? :`, `||`, `&&`, `==`, `!=`, `<`, `>`, `<=`, `>=`, `%`, `+`, `-`, `*`, `/`). Sprachauswahl wie gettext: `LANGUAGE` (Doppelpunktliste), sonst `LC_ALL`, `LC_MESSAGES`, `LANG`; `C`/`POSIX` und leere Werte → Englisch; Normalisierung `de_DE.UTF-8@x` → `de_DE` → `de`. `set_locale()` ruft `libc::setlocale(LC_ALL, "")`.
+`printf::format` supports in order `%s`, `%d`, `%c`, `%%`; every other placeholder remains unchanged. `i18n` parses the `.po` files on first access (`OnceLock`), ignores `#~` lines and `#, fuzzy` entries, understands `msgid`/`msgstr`/`msgstr[n]` with multi-line strings and evaluates `Plural-Forms` (`nplurals`/`plural`) with a small expression parser (`n`, parentheses, `? :`, `||`, `&&`, `==`, `!=`, `<`, `>`, `<=`, `>=`, `%`, `+`, `-`, `*`, `/`). Language selection as in gettext: `LANGUAGE` (colon list), otherwise `LC_ALL`, `LC_MESSAGES`, `LANG`; `C`/`POSIX` and empty values → English; normalization `de_DE.UTF-8@x` → `de_DE` → `de`. `set_locale()` calls `libc::setlocale(LC_ALL, "")`.
 
-`error::err_quit` schreibt `msg` + `\n` auf stderr und beendet mit 2. `err_sys` schreibt `prefix: <strerror(errno)>\n` und beendet mit 2.
+`error::err_quit` writes `msg` + `\n` to stderr and exits with 2. `err_sys` writes `prefix: <strerror(errno)>\n` and exits with 2.
 
-- [ ] **Step 6: Tests laufen lassen**
+- [ ] **Step 6: Run tests**
 
 Run: `cargo test --test i18n`
-Expected: PASS. Danach `cargo build` und prüfen, dass beide Binaries mit `--version`-Stub bauen (der Stub darf noch nichts ausgeben).
+Expected: PASS. Then `cargo build` and verify that both binaries build with a `--version` stub (the stub may not output anything yet).
 
 - [ ] **Step 7: Commit**
 
@@ -177,7 +177,7 @@ git commit -m "chore: scaffold Rust port with generated version and gettext cata
 
 ---
 
-### Task 2: `getopt_long`-Wrapper und Env-Merge
+### Task 2: `getopt_long` wrapper and env merge
 
 **Files:**
 - Create: `src/getopt.rs`, `tests/getopt.rs`
@@ -190,7 +190,7 @@ git commit -m "chore: scaffold Rust port with generated version and gettext cata
 - Produces: `whois::getopt::parse(argv: Vec<OsString>, optstring: &str, longopts: &'static [OptDef]) -> (Vec<ParsedOpt>, Vec<OsString>)`
 - Produces: `whois::getopt::merge_args(env: Option<&OsStr>, argv: Vec<OsString>) -> Vec<OsString>`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/getopt.rs
@@ -224,16 +224,16 @@ fn os(v: &[&str]) -> Vec<OsString> { v.iter().map(OsString::from).collect() }
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test getopt`
-Expected: FAIL, Modul fehlt.
+Expected: FAIL, module missing.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-`parse` baut aus den `OsString`s ein `Vec<CString>` (Unix-Bytes über `OsStrExt`), ruft `libc::getopt_long` mit `optstring` und einem aus `longopts` gebauten `Vec<libc::option>`, liest `optarg`/`optind` und gibt die Optionsliste plus die übrig gebliebenen Argumente zurück. `long_name` wird über `longindex` auf den Namen abgebildet (für die Codes 10/11/12 nötig). Fehler meldet libc selbst (`opterr` bleibt 1); der Code `'?'` wird wie im C-Code weitergereicht. `merge_args` splittet den Env-String an einzelnen Leerzeichen (mehrfache Leerzeichen überspringen, keine Quotes) und stellt ihn vor `argv`.
+`parse` builds a `Vec<CString>` from the `OsString`s (Unix bytes via `OsStrExt`), calls `libc::getopt_long` with `optstring` and a `Vec<libc::option>` built from `longopts`, reads `optarg`/`optind` and returns the option list plus the remaining arguments. `long_name` is mapped to the name via `longindex` (needed for codes 10/11/12). libc reports errors itself (`opterr` stays 1); the code `'?'` is passed through as in the C code. `merge_args` splits the env string on single spaces (skipping multiple spaces, no quotes) and places it before `argv`.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test getopt`
 Expected: PASS.
@@ -247,7 +247,7 @@ git commit -m "feat: add libc getopt_long wrapper and option merging"
 
 ---
 
-### Task 3: Datentabellen und Server-Ziele
+### Task 3: Data tables and server targets
 
 **Files:**
 - Copy: `reference/tld_serv_list`, `ip_del_list`, `ip_del_recovered.h`, `ip6_del_list`, `as_del_list`, `new_gtlds_list`, `nic_handles_list`, `servers_charset_list` → `data/`
@@ -266,7 +266,7 @@ git commit -m "feat: add libc getopt_long wrapper and option merging"
 - Produces: `target::nic_handles_post() -> &'static [(&'static str, &'static str)]`
 - Produces: `target::servers_charset() -> &'static [CharsetSpec]`, `CharsetSpec { name: &'static str, charset: &'static str, options: Option<&'static str> }`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/tables.rs
@@ -281,7 +281,7 @@ use whois::whois::target::*;
 #[test] fn ipv4_and_asn_entries() {
     let zero = ipv4_assign().iter().find(|(n, m, _)| *n == 0 && *m == 0xFF00_0000).unwrap();
     assert!(matches!(zero.2, ServerTarget::UnknownObject));
-    assert!(ipv4_assign().first().unwrap().0 > 0); // recovered-Netze stehen zuerst
+    assert!(ipv4_assign().first().unwrap().0 > 0); // recovered networks come first
     assert!(asn_assign().windows(2).all(|w| w[0].1 <= w[1].1));
 }
 #[test] fn generated_lists_are_complete() {
@@ -292,24 +292,24 @@ use whois::whois::target::*;
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test tables`
-Expected: FAIL, Modul fehlt.
+Expected: FAIL, module missing.
 
-- [ ] **Step 3: Generator in `build.rs` implementieren**
+- [ ] **Step 3: Implement the generator in `build.rs`**
 
-Die Logik spiegelt die Perl-Skripte in `reference/` exakt:
+The logic mirrors the Perl scripts in `reference/` exactly:
 
-- `tld_serv_list`: `#`-Kommentare, Blanks trimmen, Zeilen mit `.` + Name + Server; `WEB`/`W` → `Web`, `VERISIGN` → `Verisign`, `NONE` → `NoServer`, `RECURSIVE` → `Recursive`, `ARPA` → `InAddrArpa`, `IP6` → `Ip6Arpa`; die Hosts `whois.flexireg.net` und `whois.nixiregistry.in` werden zu `Recursive`. Reihenfolge bleibt.
-- `ip_del_recovered.h`: Einträge der Form `{ <net>UL, <mask>UL, "<serv>" }` parsen und **vor** `ip_del_list` einsortieren (wie `data.h`); `UNKNOWN` → `UnknownObject`, `UNALLOCATED` → `UnknownAllocation`, Hosts ohne Punkt → `whois.<host>.net`.
-- `ip6_del_list`: `hhhh:hhhh::/len serv`; `6to4`/`teredo`/`UNALLOCATED` als Varianten.
-- `as_del_list`: beide Formen (`a.b c.d serv` und `first last serv`).
-- `new_gtlds_list`, `nic_handles_list` (post), `servers_charset_list` (2–3 Spalten).
-- `nic_handles_pre` ist die im C-Code hartkodierte Liste (`net-`, `netblk-`, `poem-`, `form-`, `pgpkey-`, `denic-`, `as-`, `rs-`, `rtrs-`, `fltr-`, `prng-`).
-- Generierte Datei: `OUT_DIR/tables.rs`; `src/whois/tables.rs` enthält nur `include!(concat!(env!("OUT_DIR"), "/tables.rs"));`.
+- `tld_serv_list`: `#` comments, trim blanks, lines with `.` + name + server; `WEB`/`W` → `Web`, `VERISIGN` → `Verisign`, `NONE` → `NoServer`, `RECURSIVE` → `Recursive`, `ARPA` → `InAddrArpa`, `IP6` → `Ip6Arpa`; the hosts `whois.flexireg.net` and `whois.nixiregistry.in` become `Recursive`. Order is preserved.
+- `ip_del_recovered.h`: parse entries of the form `{ <net>UL, <mask>UL, "<serv>" }` and sort them in **before** `ip_del_list` (as in `data.h`); `UNKNOWN` → `UnknownObject`, `UNALLOCATED` → `UnknownAllocation`, hosts without a dot → `whois.<host>.net`.
+- `ip6_del_list`: `hhhh:hhhh::/len serv`; `6to4`/`teredo`/`UNALLOCATED` as variants.
+- `as_del_list`: both forms (`a.b c.d serv` and `first last serv`).
+- `new_gtlds_list`, `nic_handles_list` (post), `servers_charset_list` (2–3 columns).
+- `nic_handles_pre` is the list hard-coded in the C code (`net-`, `netblk-`, `poem-`, `form-`, `pgpkey-`, `denic-`, `as-`, `rs-`, `rtrs-`, `fltr-`, `prng-`).
+- Generated file: `OUT_DIR/tables.rs`; `src/whois/tables.rs` contains only `include!(concat!(env!("OUT_DIR"), "/tables.rs"));`.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test tables`
 Expected: PASS.
@@ -323,7 +323,7 @@ git commit -m "feat: generate whois server tables from upstream lists"
 
 ---
 
-### Task 4: Textprädikate und IP-Mathematik
+### Task 4: Text predicates and IP math
 
 **Files:**
 - Create: `src/whois/text.rs`, `src/whois/ipmath.rs`
@@ -333,13 +333,13 @@ git commit -m "feat: generate whois server tables from upstream lists"
 - Produces: `text::is_asn(s: &[u8], allow_space: bool, suffix_separators: Option<&[u8]>) -> bool`
 - Produces: `text::in_domain(dom: &[u8], tld: &str) -> bool`
 - Produces: `text::endstrcaseeq(dom: &[u8], tld: &str) -> bool`
-- Produces: `ipmath::myinet_aton(s: &[u8]) -> u32` (0 = ungültig, wie C)
+- Produces: `ipmath::myinet_aton(s: &[u8]) -> u32` (0 = invalid, like C)
 - Produces: `ipmath::convert_6to4(s: &[u8]) -> Vec<u8>`
 - Produces: `ipmath::convert_teredo(s: &[u8]) -> Vec<u8>`
 - Produces: `ipmath::convert_inaddr(s: &[u8]) -> Vec<u8>`
 - Produces: `ipmath::convert_in6arpa(s: &[u8]) -> Vec<u8>`
 
-- [ ] **Step 1: Fehlschlagende Tests mit den C-Randfällen schreiben**
+- [ ] **Step 1: Write failing tests with the C edge cases**
 
 ```rust
 // tests/text_ipmath.rs
@@ -375,16 +375,16 @@ use whois::whois::{text::*, ipmath::*};
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test text_ipmath`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-`myinet_aton`, `convert_6to4` und `convert_teredo` brauchen `sscanf`-Semantik (`%lu`, `%x` akzeptieren führende Blanks und optionales Vorzeichen, stoppen am ersten nicht passenden Zeichen; `%c` liest genau ein Byte). Kleine Scanner in `ipmath.rs` implementieren, keine `str::parse`-Kurzschlüsse. `in_domain`/`endstrcaseeq` arbeiten byteweise mit ASCII-Case-Folding. `convert_inaddr` und `convert_in6arpa` folgen den C-Schleifen inklusive der Abbruchbedingungen.
+`myinet_aton`, `convert_6to4` and `convert_teredo` need `sscanf` semantics (`%lu`, `%x` accept leading blanks and an optional sign, stop at the first non-matching character; `%c` reads exactly one byte). Implement small scanners in `ipmath.rs`, no `str::parse` shortcuts. `in_domain`/`endstrcaseeq` work byte-wise with ASCII case folding. `convert_inaddr` and `convert_in6arpa` follow the C loops including the termination conditions.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test text_ipmath`
 Expected: PASS.
@@ -398,7 +398,7 @@ git commit -m "feat: port whois text predicates and IP conversions"
 
 ---
 
-### Task 5: Query-Normalisierung, IDN und Server-/Port-Split
+### Task 5: Query normalization, IDN and server/port split
 
 **Files:**
 - Create: `src/idn.rs`, `src/whois/normalize.rs`
@@ -409,7 +409,7 @@ git commit -m "feat: port whois text predicates and IP conversions"
 - Produces: `normalize::normalize_domain(dom: &[u8]) -> Vec<u8>`
 - Produces: `normalize::split_server_port(input: &[u8]) -> (Vec<u8>, Option<Vec<u8>>)`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/normalize.rs
@@ -420,7 +420,7 @@ use whois::whois::normalize::*;
 #[test] fn idn_on_last_token_only() {
     whois::i18n::set_locale();
     if !whois::i18n::codeset().eq_ignore_ascii_case("utf-8") {
-        return; // C nutzt idn2_lookup_ul: ohne UTF-8-Locale keine Konvertierung
+        return; // C uses idn2_lookup_ul: no conversion without a UTF-8 locale
     }
     assert_eq!(normalize_domain("domain münchen.de".as_bytes()), b"domain xn--mnchen-3ya.de".to_vec());
 }
@@ -430,7 +430,7 @@ use whois::whois::normalize::*;
 #[test] fn invalid_utf8_is_preserved() {
     whois::i18n::set_locale();
     if !whois::i18n::codeset().eq_ignore_ascii_case("utf-8") {
-        return; // in Latin-1-Locales sind diese Bytes gültig und werden konvertiert
+        return; // in Latin-1 locales these bytes are valid and are converted
     }
     assert_eq!(normalize_domain(b"m\xfcnchen.de"), b"m\xfcnchen.de".to_vec());
 }
@@ -441,19 +441,19 @@ use whois::whois::normalize::*;
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test normalize`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-`idn::to_ascii` nutzt bei `cfg(have_libidn2)` `idn2_lookup_ul` mit `IDN2_NONTRANSITIONAL` per FFI (Eingabe als `CString` aus den Rohbytes, Ergebnis kopieren und `idn2_free`), sonst das `idna`-Crate (`domain_to_ascii`). `normalize_domain` trimmt nur abschließende `.`/Leerzeichen/Tabs, überspringt IDN bei führendem `!`, findet das letzte Leerzeichen-getrennte Token und setzt bei Erfolg das konvertierte Token wieder zusammen; bei Fehler bleibt die Eingabe unverändert. `split_server_port` folgt den drei C-Zweigen (`[v6]:port`, v6 ohne Klammern, v4:port) und lowercased den Host byteweise.
+`idn::to_ascii` uses `idn2_lookup_ul` with `IDN2_NONTRANSITIONAL` via FFI under `cfg(have_libidn2)` (input as `CString` from the raw bytes, copy the result and `idn2_free`), otherwise the `idna` crate (`domain_to_ascii`). `normalize_domain` trims only trailing `.`/spaces/tabs, skips IDN with a leading `!`, finds the last space-separated token and, on success, reassembles it with the converted token; on failure the input remains unchanged. `split_server_port` follows the three C branches (`[v6]:port`, v6 without brackets, v4:port) and lowercases the host byte-wise.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test normalize`
-Expected: PASS (IDN-Test läuft in beiden Backends).
+Expected: PASS (the IDN test runs in both backends).
 
 - [ ] **Step 5: Commit**
 
@@ -464,7 +464,7 @@ git commit -m "feat: normalize domains and split server ports"
 
 ---
 
-### Task 6: Server-Auswahl (`guess_server`)
+### Task 6: Server selection (`guess_server`)
 
 **Files:**
 - Create: `src/whois/guess.rs`
@@ -476,7 +476,7 @@ git commit -m "feat: normalize domains and split server ports"
 - Produces: `guess::is_new_gtld(s: &[u8]) -> Option<&'static str>`
 - Produces: `guess::whereas(asn: u32) -> ServerTarget`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/guess.rs
@@ -486,8 +486,8 @@ use whois::whois::{guess::*, target::ServerTarget};
     assert!(matches!(guess_server(b"example.com"), ServerTarget::Verisign(_)));
 }
 #[test] fn tld_alone_asks_iana() {
-    assert_eq!(guess_server(b"xyz"), ServerTarget::Iana);       // new gTLD ohne Punkt
-    assert_eq!(guess_server(b"de"), ServerTarget::UnknownObject); // C vergleicht "de" gegen ".de"
+    assert_eq!(guess_server(b"xyz"), ServerTarget::Iana);       // new gTLD without a dot
+    assert_eq!(guess_server(b"de"), ServerTarget::UnknownObject); // C compares "de" against ".de"
 }
 #[test] fn ipv4_asn_email() {
     assert_eq!(guess_server(b"1.2.3.4"), ServerTarget::Host("whois.apnic.net"));
@@ -504,16 +504,16 @@ use whois::whois::{guess::*, target::ServerTarget};
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test guess`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-Reihenfolge exakt wie `guess_server` in `whois.c`: IPv6/`:` (inkl. `is_asn(..., ":")` und RPSL) → E-Mail → TLD/new-gTLD ohne Punkt → ohne `.` und `-` ASN/`!`-Handle/UnknownObject → IPv4 → TLD-Tabelle (`in_domain`) → new gTLD (`whois.nic.<tld>`) → ohne Punkt: NIC-Handle-Präfixe, dann Suffixe, sonst `Default` → sonst `UnknownObject`. `v6net` wird wie im C-Code aus den ersten beiden 16-Bit-Gruppen gebildet; die Maskenprüfung ist `(net & (!0u32 << (32 - masklen))) == entry.net`.
+Order exactly as `guess_server` in `whois.c`: IPv6/`:` (incl. `is_asn(..., ":")` and RPSL) → e-mail → TLD/new gTLD without a dot → without `.` and `-` ASN/`!` handle/UnknownObject → IPv4 → TLD table (`in_domain`) → new gTLD (`whois.nic.<tld>`) → without a dot: NIC handle prefixes, then suffixes, otherwise `Default` → otherwise `UnknownObject`. `v6net` is formed as in the C code from the first two 16-bit groups; the mask check is `(net & (!0u32 << (32 - masklen))) == entry.net`.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test guess`
 Expected: PASS.
@@ -527,7 +527,7 @@ git commit -m "feat: port server guessing logic"
 
 ---
 
-### Task 7: Disclaimer-Filter
+### Task 7: Disclaimer filter
 
 **Files:**
 - Create: `src/whois/hide.rs`
@@ -536,9 +536,9 @@ git commit -m "feat: port server guessing logic"
 **Interfaces:**
 - Produces: `hide::DisclaimerFilter::new(enabled: bool) -> Self`
 - Produces: `hide::DisclaimerFilter::hide_line(&mut self, line: &[u8]) -> bool`
-- Produces: `hide::DisclaimerFilter::verified(&self) -> bool` (false entspricht „Catastrophic error“)
+- Produces: `hide::DisclaimerFilter::verified(&self) -> bool` (false corresponds to "Catastrophic error")
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/hide.rs
@@ -568,16 +568,16 @@ use whois::whois::hide::DisclaimerFilter;
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test hide`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-`hide_strings` aus `data.h` als `&[(&str, Option<&str>)]` übernehmen (Paare: Startzeile, Endzeile; `None` = bis zum Ende). Zustand als Enum `Disabled | NotStarted | Hiding(usize) | ToTheEnd`. `hide_line` vergleicht Start-/Endzeilen byteweise mit `starts_with` (kein Case-Folding, wie `strncmp`); bei `Some("")` beendet die nächste Leerzeile (`\n`, `\r` oder leer) den Filter, wobei die Leerzeile nicht versteckt wird. `verified()` ist false, wenn am Ende `Hiding(_)` übrig ist.
+Take `hide_strings` from `data.h` as `&[(&str, Option<&str>)]` (pairs: start line, end line; `None` = until the end). State as enum `Disabled | NotStarted | Hiding(usize) | ToTheEnd`. `hide_line` compares start/end lines byte-wise with `starts_with` (no case folding, like `strncmp`); with `Some("")` the next blank line (`\n`, `\r` or empty) ends the filter, with the blank line not being hidden. `verified()` is false if `Hiding(_)` remains at the end.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test hide`
 Expected: PASS.
@@ -591,7 +591,7 @@ git commit -m "feat: port disclaimer filtering state machine"
 
 ---
 
-### Task 8: Referral-Erkennung
+### Task 8: Referral detection
 
 **Files:**
 - Create: `src/whois/referral.rs`
@@ -600,11 +600,11 @@ git commit -m "feat: port disclaimer filtering state machine"
 **Interfaces:**
 - Produces: `referral::HandlerKind { Apnic, Arin, Iana, Verisign, Recursive }`
 - Produces: `referral::handler_for_host(host: &[u8]) -> Option<HandlerKind>`
-- Produces: `referral::ReferralTracker::new() -> Self` (prozessweiter FSM-Zustand)
+- Produces: `referral::ReferralTracker::new() -> Self` (process-wide FSM state)
 - Produces: `referral::ReferralTracker::scan(&mut self, kind: Option<HandlerKind>) -> ReferralScan<'_>`
 - Produces: `ReferralScan::feed(&mut self, line: &[u8])`, `ReferralScan::finish(self, server: &[u8]) -> Option<Vec<u8>>`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/referral.rs
@@ -638,16 +638,16 @@ use whois::whois::referral::*;
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test referral`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-Fünf Handler aus `whois.c` portieren. `handler_for_host`: exakte Hosts `whois.apnic.net`, `whois.arin.net`, `whois.iana.org`; `Verisign`/`Recursive` kommen aus dem `ServerTarget`-Variant, nicht aus dem Hostnamen (Übergabe erfolgt durch `query.rs`). Der FSM-Zustand (`state`, `rir_name`) lebt in `ReferralTracker` und bleibt über Queries erhalten; `found` lebt im `ReferralScan` und wird pro Query neu angelegt. `finish` entfernt bei ARIN alles ab dem ersten `/`, vergleicht den gefundenen Server mit dem aktuellen (byteweise) und liefert `None` bei Gleichheit. APNIC übernimmt `descr: Transferred to the <RIR>` nur zusammen mit `mnt-by: APNIC-STUB` und mappt AFRINIC/ARIN/LACNIC/RIPE auf ihre Hosts.
+Port five handlers from `whois.c`. `handler_for_host`: exact hosts `whois.apnic.net`, `whois.arin.net`, `whois.iana.org`; `Verisign`/`Recursive` come from the `ServerTarget` variant, not from the hostname (passed in by `query.rs`). The FSM state (`state`, `rir_name`) lives in `ReferralTracker` and persists across queries; `found` lives in `ReferralScan` and is re-created per query. `finish` strips everything from the first `/` for ARIN, compares the found server with the current one (byte-wise) and returns `None` on equality. APNIC adopts `descr: Transferred to the <RIR>` only together with `mnt-by: APNIC-STUB` and maps AFRINIC/ARIN/LACNIC/RIPE to their hosts.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test referral`
 Expected: PASS.
@@ -661,7 +661,7 @@ git commit -m "feat: port referral handlers and their state machines"
 
 ---
 
-### Task 9: Charset-Recode und Query-Formatierung
+### Task 9: Charset recode and query formatting
 
 **Files:**
 - Create: `src/whois/recode.rs`, `src/whois/queryformat.rs`
@@ -673,7 +673,7 @@ git commit -m "feat: port referral handlers and their state machines"
 - Produces: `queryformat::PreparedQuery { bytes: Vec<u8>, charset: Option<&'static CharsetSpec> }`
 - Produces: `queryformat::queryformat(server: &[u8], flags: &[u8], query: &[u8], client_tag: &str) -> PreparedQuery`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/queryformat.rs
@@ -707,16 +707,16 @@ use whois::whois::queryformat::*;
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test queryformat`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-`queryformat` portiert `queryformat()` inklusive `ripe_servers`-Liste, Warnung bei Flags auf traditionellen Servern, DENIC-/DK-Defaults, AD.JP-ASN-Umschreibung, ARIN-Mangling und japanischem `/e`. Charset-Zusatzoptionen aus `target::servers_charset()` werden **nach** den Flags, aber **vor** der Query eingefügt; `is_new_gtld`-Default `utf-8` nur ohne Leerzeichen in der Query. `Recoder` kapselt `iconv_open`/`iconv` mit der GIGO-Fehlerbehandlung aus `simple_recode.c` (EINVAL/EILSEQ: Byte unverändert übernehmen; E2BIG: Puffer verdoppeln, Startgröße 256, sonst `len + 1 + len/2`), `Drop` schließt das Handle.
+`queryformat` ports `queryformat()` including the `ripe_servers` list, warning on flags for traditional servers, DENIC/DK defaults, AD.JP ASN rewriting, ARIN mangling and Japanese `/e`. Charset extra options from `target::servers_charset()` are inserted **after** the flags but **before** the query; `is_new_gtld` default `utf-8` only without a space in the query. `Recoder` wraps `iconv_open`/`iconv` with the GIGO error handling from `simple_recode.c` (EINVAL/EILSEQ: pass the byte through unchanged; E2BIG: double the buffer, initial size 256, otherwise `len + 1 + len/2`), `Drop` closes the handle.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test queryformat`
 Expected: PASS.
@@ -730,7 +730,7 @@ git commit -m "feat: port query formatting and charset recoding"
 
 ---
 
-### Task 10: Netzwerk, Zeilenlesen, Timeouts, Signale
+### Task 10: Network, line reading, timeouts, signals
 
 **Files:**
 - Create: `src/whois/net.rs`
@@ -742,7 +742,7 @@ git commit -m "feat: port query formatting and charset recoding"
 - Produces: `Connection::read_line(&mut self, out: &mut Vec<u8>) -> io::Result<bool>` (false = EOF)
 - Produces: `net::install_signal_handlers()`, `net::set_sockfd(fd: RawFd)`, `net::start_alarm(seconds: u32)`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/net.rs
@@ -784,16 +784,16 @@ use whois::whois::net::Connection;
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test net`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-`open` nutzt `libc::getaddrinfo` mit `AF_UNSPEC`, `SOCK_STREAM`, `AI_ADDRCONFIG|AI_IDN`, Service `port` oder `"nicname"`; pro Adresse `connect_with_timeout` mit 10 s (letzte Adresse ohne Timeout), implementiert über `O_NONBLOCK` + `select` wie `connect_with_timeout` im C-Code. `Connection` besitzt den Filedescriptor und schließt ihn in `Drop`. `read_line` liest maximal 1999 Byte oder bis `\n` (inklusive `\n` im Puffer; das Abschneiden macht der Aufrufer). `install_signal_handlers` registriert SIGTERM/SIGINT/SIGALRM; die Handler schreiben `Interrupted by signal %d...\n` bzw. `Timeout.\n` via `libc::write` auf fd 2, schließen den globalen Socket und rufen `libc::_exit(2)`. `start_alarm` ruft `libc::alarm`.
+`open` uses `libc::getaddrinfo` with `AF_UNSPEC`, `SOCK_STREAM`, `AI_ADDRCONFIG|AI_IDN`, service `port` or `"nicname"`; per address `connect_with_timeout` with 10 s (last address without timeout), implemented via `O_NONBLOCK` + `select` like `connect_with_timeout` in the C code. `Connection` owns the file descriptor and closes it in `Drop`. `read_line` reads at most 1999 bytes or until `\n` (including `\n` in the buffer; truncation is done by the caller). `install_signal_handlers` registers SIGTERM/SIGINT/SIGALRM; the handlers write `Interrupted by signal %d...\n` or `Timeout.\n` via `libc::write` to fd 2, close the global socket and call `libc::_exit(2)`. `start_alarm` calls `libc::alarm`.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test net`
 Expected: PASS.
@@ -815,10 +815,10 @@ git commit -m "feat: port socket handling, chunked line reads and timeouts"
 
 **Interfaces:**
 - Produces: `config::match_config_file(query: &[u8]) -> Option<Vec<u8>>`
-- Produces (testbar): `config::match_query_in(path: &Path, query: &[u8]) -> Result<Option<Vec<u8>>, String>`
-- Uses: `env!("CONFIG_FILE")` (Build-Zeit, Default `/etc/whois.conf`)
+- Produces (testable): `config::match_query_in(path: &Path, query: &[u8]) -> Result<Option<Vec<u8>>, String>`
+- Uses: `env!("CONFIG_FILE")` (build time, default `/etc/whois.conf`)
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/config.rs
@@ -840,16 +840,16 @@ use whois::whois::config::match_query_in;
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test config`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-`match_config_file` liest `CONFIG_FILE`; `match_query_in(path, query)` ist die testbare Kernfunktion. Zeilen werden in 511-Byte-Stücken gelesen (`fgets(buf, 512)`-Semantik), an `\r`/`\n` abgeschnitten, führende Blanks entfernt, `#`/leer übersprungen. Zwei durch Leerzeichen/Tabs getrennte Tokens; ein drittes Token ist ein Fehler (`err_quit("Cannot parse this line: %s")`). Muster werden mit `libc::regcomp(REG_EXTENDED|REG_ICASE|REG_NOSUB)` kompiliert; `regexec`-Treffer liefert den Server, ungültige Regexe führen zu `err_quit` mit `regerror`-Text.
+`match_config_file` reads `CONFIG_FILE`; `match_query_in(path, query)` is the testable core function. Lines are read in 511-byte chunks (`fgets(buf, 512)` semantics), truncated at `\r`/`\n`, leading blanks removed, `#`/empty skipped. Two tokens separated by spaces/tabs; a third token is an error (`err_quit("Cannot parse this line: %s")`). Patterns are compiled with `libc::regcomp(REG_EXTENDED|REG_ICASE|REG_NOSUB)`; a `regexec` match returns the server, invalid regexes lead to `err_quit` with the `regerror` text.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test config`
 Expected: PASS.
@@ -863,7 +863,7 @@ git commit -m "feat: port whois.conf matching with POSIX regex"
 
 ---
 
-### Task 12: `whois`-CLI und Ablaufsteuerung
+### Task 12: `whois` CLI and orchestration
 
 **Files:**
 - Create: `src/whois/cli.rs`, `src/whois/session.rs`, `src/whois/query.rs`
@@ -872,15 +872,15 @@ git commit -m "feat: port whois.conf matching with POSIX regex"
 
 **Interfaces:**
 - Produces: `cli::Cli { server: Option<Vec<u8>>, port: Option<Vec<u8>>, query: Vec<u8>, flags: Vec<u8>, nopar: bool, verbose: bool, no_recursion: bool, hide_discl: bool, client_tag: String }`
-- Produces: `cli::parse_from(argv: Vec<OsString>) -> Cli` (nutzt `getopt`, `merge_args`, `usage`)
+- Produces: `cli::parse_from(argv: Vec<OsString>) -> Cli` (uses `getopt`, `merge_args`, `usage`)
 - Produces: `cli::usage(error: i32) -> !`
 - Produces: `session::Session { output: std::io::Stdout, recoder: Option<Recoder>, referral: ReferralTracker, hide: bool, verbose: bool, no_recursion: bool, client_tag: String }`
 - Produces: `query::run(cli: Cli) -> i32`
 - Produces: `query::handle_query(session: &mut Session, target: QueryTarget, query: &[u8], flags: &[u8]) -> i32`
 - Produces: `query::QueryTarget { Encoded(ServerTarget), Host { host: Vec<u8>, port: Option<Vec<u8>> } }`
-- Produces: `query::QueryMode { Whois }` (Naht für RDAP)
+- Produces: `query::QueryMode { Whois }` (seam for RDAP)
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/whois_cli.rs
@@ -903,20 +903,20 @@ fn os(v: &[&str]) -> Vec<OsString> { v.iter().map(OsString::from).collect() }
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test whois_cli`
 Expected: FAIL.
 
-- [ ] **Step 3: CLI implementieren**
+- [ ] **Step 3: Implement the CLI**
 
-Optionstabellen und `usage()`-Texte 1:1 aus `whois.c` übernehmen (inkl. Langoptionen ohne Kurzform mit den Codes 10/11/12 und der `--show-tag-info`-Zuordnung). RIPE-Flags landen in `flags` (`-<c> ` bzw. `-<c> <arg> ` für `ripeflagsp`), `-t/-v/-q` setzen `nopar`. `-H`/`WHOIS_HIDE` aktivieren `hide_discl`, `-V` setzt den Client-Tag, `-I` den Server `\x0e`, `--version`/`--help` bedienen sich `printf`+`i18n` und beenden mit 0. Ohne Argumente und ohne `nopar` → `usage(1)`. Query ist die mit Leerzeichen verbundene Positionsliste; `normalize_domain` läuft danach. `nopar` lässt die Query leer.
+Take option tables and `usage()` texts 1:1 from `whois.c` (incl. long options without a short form with codes 10/11/12 and the `--show-tag-info` mapping). RIPE flags end up in `flags` (`-<c> ` or `-<c> <arg> ` for `ripeflagsp`), `-t/-v/-q` set `nopar`. `-H`/`WHOIS_HIDE` enable `hide_discl`, `-V` sets the client tag, `-I` the server `\x0e`, `--version`/`--help` use `printf`+`i18n` and exit with 0. Without arguments and without `nopar` → `usage(1)`. The query is the positional list joined with spaces; `normalize_domain` runs afterwards. `nopar` leaves the query empty.
 
-- [ ] **Step 4: Ablauf implementieren**
+- [ ] **Step 4: Implement the flow**
 
-`query::run` bestimmt den Start-Target: expliziter `-h`/`-p` → `QueryTarget::Host` (dabei `split_server_port` auf den `-h`-Wert anwenden, wenn `-p` fehlt), sonst `-I` (`\x0e`) → `ServerTarget::Iana`, sonst `config::match_config_file`, sonst `guess::guess_server`. Der leere Host (`ServerTarget::Default` bzw. `Host("")`) nutzt `WHOIS_SERVER`, sonst `whois.arin.net`. `handle_query` portiert die `switch(server[0])`-Fälle über `ServerTarget` (Web/NoServer/UnknownObject/UnknownAllocation-Nachrichten, 6to4/Teredo/in-addr/ip6.arpa-Konvertierung mit erneutem `guess_server`, IANA, Verisign, Recursive). Danach `queryformat`, `query_server`, Rekursion mit `Found a referral to %s.`-Meldung, aber nur wenn `!no_recursion`, ein Referral existiert und die Query kein Leerzeichen enthält. `query_server` liest mit `Connection::read_line`, schneidet am ersten `\r`/`\n` ab, füttert Referral-Scan und Disclaimer-Filter, gibt über `Session` recodiert aus und prüft am Ende `hide.verified()`. Selbst-Referralen werden unterdrückt.
+`query::run` determines the start target: explicit `-h`/`-p` → `QueryTarget::Host` (applying `split_server_port` to the `-h` value when `-p` is missing), otherwise `-I` (`\x0e`) → `ServerTarget::Iana`, otherwise `config::match_config_file`, otherwise `guess::guess_server`. The empty host (`ServerTarget::Default` or `Host("")`) uses `WHOIS_SERVER`, otherwise `whois.arin.net`. `handle_query` ports the `switch(server[0])` cases via `ServerTarget` (Web/NoServer/UnknownObject/UnknownAllocation messages, 6to4/Teredo/in-addr/ip6.arpa conversion with a renewed `guess_server`, IANA, Verisign, Recursive). Then `queryformat`, `query_server`, recursion with the `Found a referral to %s.` message, but only if `!no_recursion`, a referral exists and the query contains no space. `query_server` reads with `Connection::read_line`, truncates at the first `\r`/`\n`, feeds the referral scan and disclaimer filter, outputs recoded via `Session` and checks `hide.verified()` at the end. Self-referrals are suppressed.
 
-- [ ] **Step 5: Tests laufen lassen**
+- [ ] **Step 5: Run tests**
 
 Run: `cargo test --test whois_cli`
 Expected: PASS.
@@ -930,7 +930,7 @@ git commit -m "feat: port whois CLI and query orchestration"
 
 ---
 
-### Task 13: `mkpasswd`-Kern (Methoden, Salt, crypt)
+### Task 13: `mkpasswd` core (methods, salt, crypt)
 
 **Files:**
 - Create: `src/mkpasswd/mod.rs`, `src/mkpasswd/methods.rs`, `src/crypt.rs`
@@ -944,7 +944,7 @@ git commit -m "feat: port whois CLI and query orchestration"
 - Produces: `methods::SaltError { Length { actual: usize, min: u32, max: u32 }, IllegalChar(char) }` — `#[derive(Debug, Clone, Copy, PartialEq, Eq)]`
 - Produces: `crypt::crypt(password: &[u8], salt: &str) -> Option<String>`, `crypt::gensalt(prefix: Option<&str>, rounds: u32, entropy: &[u8; 64]) -> Option<String>`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/mkpasswd_core.rs
@@ -973,23 +973,23 @@ use whois::mkpasswd::methods::*;
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test mkpasswd_core`
 Expected: FAIL.
 
-- [ ] **Step 3: Implementieren**
+- [ ] **Step 3: Implement**
 
-Methodentabelle aus `mkpasswd.c` übernehmen, abhängig von `cfg(have_libxcrypt)`: mit libxcrypt `auto`, `yescrypt`, `scrypt`, `bcrypt`, `bcrypt_a`, `sha512crypt`, `sha256crypt`, `sunmd5`, `md5crypt`, `descrypt`, `sm3crypt`, `sm3_yescrypt`, `gost_yescrypt`, `nt` plus Aliase `des`, `md5`, `sha-256`, `sha-512`; ohne libxcrypt nur die von `pwhash` abgedeckten Methoden und `auto` als Alias für `sha512crypt`. Rounds-String exakt wie C: bcrypt `%02u$` (Minimum 5), Count `rounds=%u$`, sonst leer. Salt-Bau in der Reihenfolge des C-Codes: `$…$`-Argument → Prefix + Rounds + Salt; Salt ohne Prefix → Prefix + Rounds + Salt; sonst generiert (bei libxcrypt `crypt_gensalt`, sonst `getrandom` + Salt-Zeichenalphabet). Längen- und Zeichenprüfung vor dem Zusammenbau.
+Take the method table from `mkpasswd.c`, depending on `cfg(have_libxcrypt)`: with libxcrypt `auto`, `yescrypt`, `scrypt`, `bcrypt`, `bcrypt_a`, `sha512crypt`, `sha256crypt`, `sunmd5`, `md5crypt`, `descrypt`, `sm3crypt`, `sm3_yescrypt`, `gost_yescrypt`, `nt` plus aliases `des`, `md5`, `sha-256`, `sha-512`; without libxcrypt only the methods covered by `pwhash` and `auto` as an alias for `sha512crypt`. Rounds string exactly as in C: bcrypt `%02u$` (minimum 5), count `rounds=%u$`, otherwise empty. Salt building in the order of the C code: `$…$` argument → prefix + rounds + salt; salt without prefix → prefix + rounds + salt; otherwise generated (with libxcrypt `crypt_gensalt`, otherwise `getrandom` + salt character alphabet). Length and character validation before assembly.
 
-- [ ] **Step 4: crypt-Backend implementieren**
+- [ ] **Step 4: Implement the crypt backend**
 
-`crypt.rs` ruft bei `cfg(have_libxcrypt)` `crypt_gensalt`/`crypt` per FFI (Rückgabe `*0` = Fehler) und fällt sonst auf `pwhash::unix::crypt` zurück; `gensalt` erzeugt ohne libxcrypt ein Salt im jeweiligen Format. `crypt::crypt` liefert `None`, wenn das Ergebnis leer ist, mit `*` beginnt oder nicht mit dem Salt-Präfix übereinstimmt (der Aufrufer entscheidet über die Meldung).
+`crypt.rs` calls `crypt_gensalt`/`crypt` via FFI under `cfg(have_libxcrypt)` (return `*0` = error) and otherwise falls back to `pwhash::unix::crypt`; without libxcrypt `gensalt` generates a salt in the respective format. `crypt::crypt` returns `None` if the result is empty, starts with `*` or does not match the salt prefix (the caller decides on the message).
 
-- [ ] **Step 5: Tests laufen lassen**
+- [ ] **Step 5: Run tests**
 
 Run: `cargo test --test mkpasswd_core`
-Expected: PASS (Salt-Tests laufen in beiden Backends; der bcrypt-Test nur mit bcrypt-Unterstützung).
+Expected: PASS (the salt tests run in both backends; the bcrypt test only with bcrypt support).
 
 - [ ] **Step 6: Commit**
 
@@ -1000,18 +1000,18 @@ git commit -m "feat: port mkpasswd method table, salt building and crypt backend
 
 ---
 
-### Task 14: `mkpasswd`-CLI und Passworteingabe
+### Task 14: `mkpasswd` CLI and password input
 
 **Files:**
 - Create: `src/mkpasswd/cli.rs`, `src/bin/mkpasswd.rs`
-- Modify: `src/mkpasswd/mod.rs` (Run-Funktion)
+- Modify: `src/mkpasswd/mod.rs` (run function)
 - Test: `tests/mkpasswd_cli.rs`
 
 **Interfaces:**
 - Produces: `mkpasswd::run(argv: Vec<OsString>) -> i32`
-- Nutzt: `getopt`-Wrapper, `methods`, `crypt`, `i18n`, `printf`
+- Uses: `getopt` wrapper, `methods`, `crypt`, `i18n`, `printf`
 
-- [ ] **Step 1: Fehlschlagende Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
 ```rust
 // tests/mkpasswd_cli.rs
@@ -1040,19 +1040,19 @@ fn bin() -> Command { Command::new(env!("CARGO_BIN_EXE_mkpasswd")) }
 }
 ```
 
-- [ ] **Step 2: Test laufen lassen, Fehlschlag bestätigen**
+- [ ] **Step 2: Run test, confirm failure**
 
 Run: `cargo test --test mkpasswd_cli`
-Expected: FAIL; der erwartete md5-Hash wird im Schritt 4 durch den C-Lauf bestätigt und ggf. korrigiert.
+Expected: FAIL; the expected md5 hash is confirmed and possibly corrected by the C run in Step 4.
 
-- [ ] **Step 3: CLI implementieren**
+- [ ] **Step 3: Implement the CLI**
 
-Optionen `-h -H -m -5 -P -R -s -S -V` und Langoptionen `--method --hash --help --password-fd --stdin --salt --rounds --version` wie im C-Code; `-m`/`-H` ohne Argument oder `help` zeigt die Methodenliste und beendet mit 0; `--method=$y$` nutzt den direkten Prefix. Positionsargumente: `[PASSWORD [SALT]]`, mehr als zwei → `usage(1)`. Fehlertexte, `Try '%s --help'…`, Exit-Codes 1/2 wie im Original. Passwort: Argument, sonst `-P`-FD (Zeile bis `\n`/`\r`, Prompt nur wenn `isatty`), sonst `readpassphrase`/`getpass` mit `Password: ` und ohne Echo. Ergebnis mit `printf("%s\n")` ausgeben.
+Options `-h -H -m -5 -P -R -s -S -V` and long options `--method --hash --help --password-fd --stdin --salt --rounds --version` as in the C code; `-m`/`-H` without argument or `help` shows the method list and exits with 0; `--method=$y$` uses the direct prefix. Positional arguments: `[PASSWORD [SALT]]`, more than two → `usage(1)`. Error texts, `Try '%s --help'…`, exit codes 1/2 as in the original. Password: argument, otherwise `-P` fd (line until `\n`/`\r`, prompt only if `isatty`), otherwise `readpassphrase`/`getpass` with `Password: ` and without echo. Print the result with `printf("%s\n")`.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test --test mkpasswd_cli`
-Expected: PASS. Den md5-Erwartungswert einmal mit `reference/mkpasswd -5 -S abcdefgh secret` abgleichen und im Test fixieren.
+Expected: PASS. Compare the md5 expected value once with `reference/mkpasswd -5 -S abcdefgh secret` and pin it in the test.
 
 - [ ] **Step 5: Commit**
 
@@ -1063,21 +1063,21 @@ git commit -m "feat: port mkpasswd CLI and password input"
 
 ---
 
-### Task 15: Golden-Fidelity-Harness gegen den Debian-Build
+### Task 15: Golden fidelity harness against the Debian build
 
 **Files:**
 - Create: `tests/support/fake_server.rs`, `tests/fidelity.rs`, `scripts/build-reference.sh`
-- Modify: `Cargo.toml` (dev-dependency-frei; nur `std`)
+- Modify: `Cargo.toml` (dev-dependency-free; only `std`)
 
 **Interfaces:**
 - Produces: `fake_server::FakeWhois::start(responses: Vec<Vec<u8>>) -> (SocketAddr, JoinHandle<()>)`
-- Nutzt: die gebauten Binaries aus `env!("CARGO_BIN_EXE_whois")` und `env!("CARGO_BIN_EXE_mkpasswd")`
+- Uses: the built binaries from `env!("CARGO_BIN_EXE_whois")` and `env!("CARGO_BIN_EXE_mkpasswd")`
 
-- [ ] **Step 1: Referenz-Build-Skript schreiben**
+- [ ] **Step 1: Write the reference build script**
 
-`scripts/build-reference.sh` baut im Debian-Container (`debian:trixie`) den Referenzbaum mit `make CONFIG_FILE="$PWD/reference/whois.conf" HAVE_ICONV=1 whois mkpasswd`, stagt `po/` per `DESTDIR` und legt die Binaries unter `$WHOIS_REF_DIR/bin/` ab. Auf macOS baut es lokal mit `-D_DARWIN_C_SOURCE`, `-liconv` und ohne `ENABLE_NLS` (nur für die Teilmenge).
+`scripts/build-reference.sh` builds the reference tree in the Debian container (`debian:trixie`) with `make CONFIG_FILE="$PWD/reference/whois.conf" HAVE_ICONV=1 whois mkpasswd`, stages `po/` via `DESTDIR` and places the binaries under `$WHOIS_REF_DIR/bin/`. On macOS it builds locally with `-D_DARWIN_C_SOURCE`, `-liconv` and without `ENABLE_NLS` (only for the subset).
 
-- [ ] **Step 2: Fehlschlagende Golden-Tests schreiben**
+- [ ] **Step 2: Write failing golden tests**
 
 ```rust
 // tests/fidelity.rs
@@ -1092,31 +1092,31 @@ fn ref_dir() -> Option<std::path::PathBuf> {
 }
 #[test] fn golden_query_with_referral_and_disclaimer() {
     let Some(dir) = ref_dir() else { return };
-    // Fake-Server liefert Disclaimer + Referral; beide Binaries laufen mit
-    // -h 127.0.0.1 -p <port> --no-recursion gegen denselben Ablauf.
+    // Fake server returns disclaimer + referral; both binaries run with
+    // -h 127.0.0.1 -p <port> --no-recursion against the same flow.
     assert_same_with_server(&dir, &["-h", "127.0.0.1", "-p", PORT, "example.net"]);
 }
 #[test] fn golden_long_line_chunking() {
-    // 4500 Byte ohne Newline, Antwort mit CR-only-Zeilen.
+    // 4500 bytes without newline, response with CR-only lines.
 }
 #[test] fn golden_locales() {
-    // LANG=C, de_DE.UTF-8, fr_FR.UTF-8 für --help/--version und Fehlerpfade.
+    // LANG=C, de_DE.UTF-8, fr_FR.UTF-8 for --help/--version and error paths.
 }
 #[test] fn golden_mkpasswd_deterministic() {
-    // -m md5crypt|sha256crypt|sha512crypt -S <salt> password, Exit-Code + stdout.
+    // -m md5crypt|sha256crypt|sha512crypt -S <salt> password, exit code + stdout.
 }
 ```
 
-`assert_same` startet Referenz und Port mit identischen `argv`, `env_clear` (plus `PATH`, `LANG`, `WHOIS_OPTIONS`, `WHOIS_HIDE`, `CONFIG_FILE`) und `arg0("whois")`/`arg0("mkpasswd")` und vergleicht stdout, stderr, Exit-Code byteweise. `assert_same_with_server` startet zusätzlich den Fake-Server und hängt `-h 127.0.0.1 -p <port>` an beide Aufrufe. Nicht gesetzte `WHOIS_REF_DIR` überspringt die Tests. Das Referenz-Image installiert `locales`, `libidn2-dev`, `libcrypt-dev`, `gettext` und generiert `de_DE.UTF-8`/`fr_FR.UTF-8`.
+`assert_same` starts reference and port with identical `argv`, `env_clear` (plus `PATH`, `LANG`, `WHOIS_OPTIONS`, `WHOIS_HIDE`, `CONFIG_FILE`) and `arg0("whois")`/`arg0("mkpasswd")` and compares stdout, stderr, exit code byte-wise. `assert_same_with_server` additionally starts the fake server and appends `-h 127.0.0.1 -p <port>` to both invocations. An unset `WHOIS_REF_DIR` skips the tests. The reference image installs `locales`, `libidn2-dev`, `libcrypt-dev`, `gettext` and generates `de_DE.UTF-8`/`fr_FR.UTF-8`.
 
-- [ ] **Step 3: Fake-Server implementieren**
+- [ ] **Step 3: Implement the fake server**
 
-`FakeWhois::start` bindet `127.0.0.1:0`, akzeptiert Verbindungen, liest die Query bis `\r\n`, schreibt die nächste vorbereitete Antwort und schließt. Antworten decken ab: normalen Record, Disclaimer mit Leerzeile, ARIN-/IANA-Referral, 4500-Byte-Zeile, `\r`-only-Zeilen, Latin-1-Bytes, leere Antwort.
+`FakeWhois::start` binds `127.0.0.1:0`, accepts connections, reads the query until `\r\n`, writes the next prepared response and closes. Responses cover: normal record, disclaimer with blank line, ARIN/IANA referral, 4500-byte line, `\r`-only lines, Latin-1 bytes, empty response.
 
-- [ ] **Step 4: Tests laufen lassen**
+- [ ] **Step 4: Run tests**
 
 Run: `WHOIS_REF_DIR=$PWD/tests/tmp/ref cargo test --test fidelity -- --test-threads=1`
-Expected: PASS. Abweichungen werden taskweise behoben, nicht im Harness normalisiert (außer dokumentierten macOS-Unterschieden).
+Expected: PASS. Deviations are fixed task by task, not normalized in the harness (except documented macOS differences).
 
 - [ ] **Step 5: Commit**
 
@@ -1127,7 +1127,7 @@ git commit -m "test: add golden fidelity harness against the Debian build"
 
 ---
 
-### Task 16: Installation, Manpages, Completions, Dokumentation
+### Task 16: Installation, manpages, completions, documentation
 
 **Files:**
 - Copy: `reference/whois.1`, `whois.conf.5`, `mkpasswd.1` → `man/`; `reference/whois.bash`, `mkpasswd.bash` → `completions/`
@@ -1135,23 +1135,23 @@ git commit -m "test: add golden fidelity harness against the Debian build"
 - Modify: `.gitignore`
 
 **Interfaces:**
-- Makefile-Ziele: `all`, `install`, `install-whois`, `install-mkpasswd`, `install-pos`, `install-bashcomp`, `clean`, `test`
-- Variablen: `PREFIX ?= /usr`, `DESTDIR`, `LOCALEDIR`, `CONFIG_FILE`, `BASHCOMPDIR`
+- Makefile targets: `all`, `install`, `install-whois`, `install-mkpasswd`, `install-pos`, `install-bashcomp`, `clean`, `test`
+- Variables: `PREFIX ?= /usr`, `DESTDIR`, `LOCALEDIR`, `CONFIG_FILE`, `BASHCOMPDIR`
 
-- [ ] **Step 1: Dateien kopieren und Makefile schreiben**
+- [ ] **Step 1: Copy files and write the Makefile**
 
-`Makefile` baut mit `cargo build --release`, installiert `target/release/whois`/`mkpasswd` nach `$(DESTDIR)$(PREFIX)/bin`, Manpages nach `share/man/man1|man5`, `msgfmt`-erzeugte `.mo` nach `share/locale/<lang>/LC_MESSAGES/whois.mo`, Completions nach `$(BASHCOMPDIR)`. `CONFIG_FILE` und `LOCALEDIR` werden als Umgebungsvariablen an `cargo build` durchgereicht.
+`Makefile` builds with `cargo build --release`, installs `target/release/whois`/`mkpasswd` to `$(DESTDIR)$(PREFIX)/bin`, manpages to `share/man/man1|man5`, `msgfmt`-generated `.mo` to `share/locale/<lang>/LC_MESSAGES/whois.mo`, completions to `$(BASHCOMPDIR)`. `CONFIG_FILE` and `LOCALEDIR` are passed through to `cargo build` as environment variables.
 
-- [ ] **Step 2: Installation testen**
+- [ ] **Step 2: Test the installation**
 
 Run: `make -n install PREFIX=/tmp/whois-prefix | tee /tmp/install.txt && grep -E 'bin/whois|bin/mkpasswd|man1/whois.1|man5/whois.conf.5|locale/de/LC_MESSAGES/whois.mo|whois.bash' /tmp/install.txt`
-Expected: alle sechs Pfade vorhanden.
+Expected: all six paths present.
 
-- [ ] **Step 3: README schreiben**
+- [ ] **Step 3: Write the README**
 
-README beschreibt: Zweck, Status (Port von 5.6.6), Bauen unter Debian (`libidn2-dev`, `libcrypt-dev`, `pkg-config`), Bauen unter macOS (`brew install libidn2 libxcrypt gettext`; ohne libxcrypt eingeschränkte mkpasswd-Methoden), Testkommandos inkl. `WHOIS_REF_DIR`, Installationsziele und den Hinweis, dass RDAP im nächsten Schritt folgt.
+README describes: purpose, status (port of 5.6.6), building on Debian (`libidn2-dev`, `libcrypt-dev`, `pkg-config`), building on macOS (`brew install libidn2 libxcrypt gettext`; limited mkpasswd methods without libxcrypt), test commands incl. `WHOIS_REF_DIR`, installation targets and the note that RDAP follows in the next step.
 
-- [ ] **Step 4: Voller Testlauf**
+- [ ] **Step 4: Full test run**
 
 Run: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
 Expected: PASS.
@@ -1165,8 +1165,8 @@ git commit -m "build: add installation targets, manpages and completions"
 
 ---
 
-## Self-Review-Notizen
+## Self-Review Notes
 
-- **Spec-Abdeckung:** Tabellen/Generierung (Task 3), CLI/getopt (2, 12, 14), Server-Auswahl (6), Query/Charset/IDN (5, 9), Netz/Timeout/Signale (10), Disclaimer (7), Referrals (8), `whois.conf` (11), mkpasswd (13, 14), i18n/po (1), Manpages/Completions/Install (16), Golden-Tests (15), RDAP-Naht (`QueryMode`, Task 12).
-- **Bewusste Auslassung:** RDAP selbst ist kein Task; die Naht ist in Task 12 angelegt.
-- **Reihenfolge:** Jede Task baut nur auf den Interfaces der vorherigen auf; `cargo test --test <name>` ist jeweils eigenständig lauffähig.
+- **Spec coverage:** tables/generation (Task 3), CLI/getopt (2, 12, 14), server selection (6), query/charset/IDN (5, 9), net/timeout/signals (10), disclaimer (7), referrals (8), `whois.conf` (11), mkpasswd (13, 14), i18n/po (1), manpages/completions/install (16), golden tests (15), RDAP seam (`QueryMode`, Task 12).
+- **Deliberate omission:** RDAP itself is not a task; the seam is created in Task 12.
+- **Order:** Each task builds only on the interfaces of the previous ones; `cargo test --test <name>` can be run independently each time.

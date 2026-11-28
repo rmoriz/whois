@@ -1,7 +1,7 @@
-# RDAP: TLD → Base-URL aus dem IANA-Bootstrap
+# RDAP: TLD → base URL from the IANA bootstrap
 
-Notiz für den RDAP-Schritt. Die IANA veröffentlicht die RDAP-Bootstrap-Registry
-unter <https://data.iana.org/rdap/dns.json>. Das Format ist:
+Notes for the RDAP step. IANA publishes the RDAP bootstrap registry at
+<https://data.iana.org/rdap/dns.json>. Its format is:
 
 ```json
 {
@@ -12,17 +12,17 @@ unter <https://data.iana.org/rdap/dns.json>. Das Format ist:
 }
 ```
 
-`services[i][0]` ist die Liste der TLDs, `services[i][1]` die Liste der
-Base-URLs. Daraus lässt sich die TLD→URL-Tabelle direkt erzeugen:
+`services[i][0]` is the list of TLDs and `services[i][1]` the list of base
+URLs. The TLD→URL table can be generated directly from it:
 
 ```sh
 curl -s https://data.iana.org/rdap/dns.json |
   jq -r '.services[] as $s | $s[0][] as $tld | [$tld, ($s[1] | join(","))] | @tsv'
 ```
 
-Als Skript im Repo: `scripts/rdap-tlds.sh`.
+The script is available in the repository as `scripts/rdap-tlds.sh`.
 
-Beispielausgabe (Stand 2026-11-28, 1203 TLDs):
+Example output (as of 2026-11-28, 1203 TLDs):
 
 ```
 kg	http://rdap.cctld.kg/
@@ -34,74 +34,74 @@ xn--cg4bki	https://nic.samsung/rdap/
 app	https://pubapi.registry.google/rdap/
 ```
 
-Hinweise für die spätere Integration:
+Notes for the later integration:
 
-- Mehrere Base-URLs pro TLD werden mit `,` zusammengefasst; die Reihenfolge
-  entspricht der Bootstrap-Datei.
-- IDN-TLDs stehen dort bereits in Punycode (`xn--…`), passend zu
+- Multiple base URLs per TLD are joined with `,`; the order matches the
+  bootstrap file.
+- IDN TLDs are already listed in punycode (`xn--…`), matching
   `normalize_domain()`.
-- Einige Einträge sind `http://`, nicht `https://`; Redirects und TLS sind
-  bei der Auswahl zu berücksichtigen.
-- Der Bootstrap ist keine WHOIS-Ersetzung: nicht jede TLD hat RDAP, und die
-  Antwort ist JSON statt des historischen Textformats.
-- Für einen kompilierten Default (analog zu `tld_serv_list`) würde eine
-  kuratierte `data/rdap_defaults`-Liste reichen; der Bootstrap eignet sich
-  als Quelle bzw. für einen Laufzeit-Update.
+- Some entries use `http://`, not `https://`; redirects and TLS must be
+  considered when selecting one.
+- The bootstrap is not a WHOIS replacement: not every TLD has RDAP, and the
+  response is JSON instead of the historical text format.
+- A curated `data/rdap_defaults` list is sufficient for a compiled default
+  (analogous to `tld_serv_list`); the bootstrap can serve as its source or for
+  runtime updates.
 
-## Modus in dieser Implementierung
+## Mode in this implementation
 
-RDAP ist ein zusätzlicher Modus; das WHOIS-Verhalten bleibt der Default und
-die byte-genauen Golden-Tests bleiben unverändert. Die neuen Optionen stehen
-bewusst nicht in `--help`, weil dessen Ausgabe 1:1 dem C-Client entsprechen
-soll; dokumentiert sind sie hier.
+RDAP is an additional mode; WHOIS behaviour remains the default and the
+byte-exact golden tests stay unchanged. The new options are deliberately not
+listed in `--help`, because its output must remain identical to the C client;
+they are documented here.
 
 ```sh
-whois --rdap example.de          # RDAP erzwingen (Bootstrap/Default-Tabelle)
-whois --rdap --json example.de   # Roh-JSON statt der whois-artigen Ausgabe
+whois --rdap example.de          # force RDAP (bootstrap/default table)
+whois --rdap --json example.de   # raw JSON instead of the whois-style output
 whois --rdap -h https://rdap.denic.de/ example.de
-whois --whois example.de         # WHOIS erzwingen (auch wenn Default RDAP wäre)
+whois --whois example.de         # force WHOIS (even if RDAP would be the default)
 ```
 
-- `-h` liefert im RDAP-Modus die Base-URL (Schema optional, Default `https`).
-- `-p`, `-I`, RIPE-Flags und `whois.conf` erzwingen WHOIS, außer `--rdap`
-  steht explizit davor.
-- Standardausgabe ist eine WHOIS-artige `Key: value`-Darstellung aus dem
-  RDAP-JSON, eingeleitet durch einen `%`-Hinweis, dass sie interpoliert wurde.
-  Gemappt werden u. a. `ldhName`/`unicodeName`, `handle`, `port43`,
-  Registrar- und Abuse-Entities inkl. Adresse, `publicIds`, Events, Status,
-  Nameserver (inkl. Handle, Status, IPs), `secureDNS` mit DS-/DNSKEY-Daten,
-  `links`, IDN-Varianten, `redacted`-Einträge sowie Notices/Remarks.
-  `--json` liefert stattdessen den unveränderten JSON-Body (für Skripte).
-  HTTP-Fehler gehen mit Status 1 auf stderr, Netzwerk-/TLS-Fehler mit Status 2.
-- Es gibt keinen automatischen Fallback auf WHOIS.
-- Jede RDAP-Anfrage sendet `Accept: application/rdap+json` und
+- In RDAP mode, `-h` provides the base URL (scheme optional, default `https`).
+- `-p`, `-I`, RIPE flags and `whois.conf` force WHOIS unless `--rdap` is given
+  explicitly.
+- The default output is a WHOIS-style `Key: value` rendering of the RDAP JSON,
+  prefixed by a `%` notice stating that it was interpolated. It maps, among
+  others, `ldhName`/`unicodeName`, `handle`, `port43`, registrar and abuse
+  entities including addresses, `publicIds`, events, status, nameservers
+  (including handle, status and IPs), `secureDNS` with DS/DNSKEY data, `links`,
+  IDN variants, `redacted` entries and notices/remarks.
+  `--json` returns the unmodified JSON body instead (for scripts).
+  HTTP errors go to stderr with status 1, network/TLS errors with status 2.
+- There is no automatic fallback to WHOIS.
+- Every RDAP request sends `Accept: application/rdap+json` and
   `User-Agent: whois-rmoriz/<version> (+https://github.com/rmoriz/whois)`.
 
-### Per-TLD-Default
+### Per-TLD default
 
-RDAP ist der Default, sobald ein Server bekannt ist: Zuerst wird
-`data/rdap_defaults` geprüft, danach der eingebettete IANA-Bootstrap-Snapshot
-`data/rdap_bootstrap.tsv`. Der Snapshot wird mit
-`scripts/update-rdap-bootstrap.sh` aktualisiert. `--whois`, `-h`, `-p`, `-I`,
-RIPE-Flags und `whois.conf` erzwingen weiterhin WHOIS.
+RDAP is the default as soon as a server is known: `data/rdap_defaults` is
+checked first, followed by the embedded IANA bootstrap snapshot
+`data/rdap_bootstrap.tsv`. The snapshot is updated with
+`scripts/update-rdap-bootstrap.sh`. `--whois`, `-h`, `-p`, `-I`, RIPE flags and
+`whois.conf` still force WHOIS.
 
-TLDs, die im Bootstrap fehlen — aktuell z. B. `.de`, obwohl DENIC RDAP
-betreibt — brauchen `-h` oder einen Eintrag in der Default-Tabelle, sonst
-bleiben sie bei WHOIS.
+TLDs missing from the bootstrap — currently e.g. `.de`, even though DENIC
+operates RDAP — need `-h` or an entry in the default table; otherwise they stay
+on WHOIS.
 
-`data/rdap_defaults` ist eine opt-in-Tabelle `tld<TAB>base-url`, die beim Build
-zu einer Lookup-Tabelle kompiliert wird:
+`data/rdap_defaults` is an opt-in table `tld<TAB>base-url` compiled into a
+lookup table at build time:
 
 ```
 de	https://rdap.denic.de/
 com	https://rdap.verisign.com/com/v1/
 ```
 
-Nach dem Eintragen und `cargo build` geht `whois example.de` automatisch über
-RDAP, sofern kein `-h`/`-p`/`-I`/RIPE-Flag/`whois.conf`-Treffer WHOIS erzwingt.
-Die Tabelle ist standardmäßig leer und dient als Override für TLDs, die der
-IANA-Bootstrap nicht kennt. IDN-TLDs werden als `xn--…` eingetragen.
+After adding an entry and running `cargo build`, `whois example.de` uses RDAP
+automatically, unless `-h`/`-p`/`-I`/a RIPE flag/a `whois.conf` match forces
+WHOIS. The table is empty by default and serves as an override for TLDs that
+the IANA bootstrap does not know. IDN TLDs are entered as `xn--…`.
 
-Aktuell werden nur **Domain**-Queries unterstützt. IP- und ASN-Queries nutzen
-weiterhin WHOIS; dafür bräuchte es die separaten Bootstrap-Registries
+Currently only **domain** queries are supported. IP and ASN queries continue to
+use WHOIS; that would require the separate bootstrap registries
 `ipv4.json`/`ipv6.json`/`asn.json`.

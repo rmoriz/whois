@@ -1,10 +1,10 @@
-# whois — Rust-Port von Debian whois 5.6.6
+# whois — Rust port of Debian whois 5.6.6
 
-Ein verhaltensgleicher Rust-Nachbau des Debian-`whois`-Clients und von
-`mkpasswd`. Ziel ist Byte-Gleichheit bei Ausgabe, Exit-Codes und
-Server-Auswahl. RDAP ist als zusätzlicher Modus eingebaut.
+A behaviour-compatible Rust reimplementation of the Debian `whois` client and
+`mkpasswd`. The goal is byte-identical output, exit codes and server selection.
+RDAP is included as an additional mode.
 
-## Bauen
+## Building
 
 Debian/Ubuntu:
 
@@ -20,11 +20,11 @@ brew install libidn2 libxcrypt gettext pkg-config
 cargo build --release
 ```
 
-Ohne `libxcrypt` baut `mkpasswd` mit reinen Rust-Fallbacks: `auto` wird dann
-zu SHA-512, und yescrypt/scrypt/sm3/nt stehen nicht zur Verfügung. Mit
-`libxcrypt` entspricht die Methodenliste dem Debian-Build.
+Without `libxcrypt`, `mkpasswd` builds with pure-Rust fallbacks: `auto` then
+maps to SHA-512, and yescrypt/scrypt/sm3/nt are unavailable. With `libxcrypt`,
+the method list matches the Debian build.
 
-## Testen
+## Testing
 
 ```sh
 cargo test
@@ -32,58 +32,55 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
 
-Die Golden-Tests vergleichen gegen den C-Referenzbuild:
+The golden tests compare against the C reference build:
 
 ```sh
-scripts/build-reference.sh --container        # Debian, byte-genau
+scripts/build-reference.sh --container        # Debian, byte-exact
 WHOIS_REF_DIR=$PWD/tests/tmp/ref cargo test --test fidelity
 ```
 
-Lokal auf macOS:
+Locally on macOS:
 
 ```sh
 scripts/build-reference.sh
 WHOIS_REF_DIR=$PWD/tests/tmp/ref cargo test --test fidelity
 ```
 
-Die Locale- und mkpasswd-Golden-Tests sind zusätzlich über
-`WHOIS_REF_LOCALES=1` und `WHOIS_REF_MKPASSWD=1` freigeschaltet und nur im
-Debian-Container sinnvoll.
+The locale and mkpasswd golden tests run automatically when the reference build
+supports them.
 
-## Installieren
+## Installing
 
 ```sh
 make install PREFIX=/usr DESTDIR=/tmp/stage
 ```
 
-Installiert `whois`, `mkpasswd`, die Manpages (`whois.1`, `whois.conf.5`,
-`mkpasswd.1`), die `.mo`-Kataloge und die Bash-Completions.
-`CONFIG_FILE` (Default `/etc/whois.conf`), `LOCALEDIR` und `BASHCOMPDIR`
-sind überschreibbar.
+Installs `whois`, `mkpasswd`, the man pages (`whois.1`, `whois.conf.5`,
+`mkpasswd.1`), the `.mo` catalogs and the bash completions.
+`CONFIG_FILE` (default `/etc/whois.conf`), `LOCALEDIR` and `BASHCOMPDIR` can be
+overridden.
 
-## Struktur
+## Layout
 
-- `data/` — unveränderte Upstream-Listen, aus denen `build.rs` die Tabellen
-  erzeugt
-- `po/` — unveränderte Übersetzungen; werden in das Binary eingebettet
-- `reference/` — C-Referenz (gitignored)
-- `src/whois/` — Client, Query-Logik, Protokoll-Handling
-- `src/mkpasswd/` — Methoden, Salt-Bau, CLI
-- `tests/fidelity.rs` — Golden-Harness
+- `data/` — unmodified upstream lists from which `build.rs` generates the tables
+- `po/` — unmodified translations; embedded into the binary
+- `reference/` — C reference (gitignored)
+- `src/whois/` — client, query logic, protocol handling
+- `src/mkpasswd/` — methods, salt construction, CLI
+- `tests/fidelity.rs` — golden harness
 
-## Client-Identifikation
+## Client identification
 
-- WHOIS sendet an RIPE-artige Server `-V rmoriz/0.1.0` (überschreibbar mit
-  `-V TAG`). RIPE wertet eine Kennung ohne Komma nur als Client-Info; ein
-  Komma würde Proxy-Accounting auslösen und ist hier bewusst nicht enthalten.
-- RDAP sendet `Accept: application/rdap+json` und
+- WHOIS sends `-V rmoriz/0.1.0` to RIPE-like servers (overridable with
+  `-V TAG`). RIPE treats an identifier without a comma as client information
+  only; a comma would trigger proxy accounting and is deliberately not included.
+- RDAP sends `Accept: application/rdap+json` and
   `User-Agent: whois-rmoriz/0.1.0 (+https://github.com/rmoriz/whois)`.
 
 ## Status
 
-Port von whois 5.6.6. RDAP ist als zusätzlicher Modus verfügbar
-(`whois --rdap example.de`, `--whois` erzwingt WHOIS; der IANA-Bootstrap ist
-eingebettet). Per-TLD-Defaults
-stehen in `data/rdap_defaults` und sind standardmäßig leer. Details,
-Bootstrap-Abfrage und Grenzen: [docs/rdap.md](docs/rdap.md),
-`scripts/rdap-tlds.sh`.
+Port of whois 5.6.6. RDAP is available as an additional mode (`--rdap` is the
+default as soon as a server is known; `--whois` forces WHOIS; the IANA bootstrap
+is embedded). Per-TLD defaults live in `data/rdap_defaults` and are empty by
+default. Details, the bootstrap query and limitations:
+[docs/rdap.md](docs/rdap.md), `scripts/rdap-tlds.sh`.
