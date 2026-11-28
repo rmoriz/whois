@@ -36,6 +36,27 @@ jobs:
       - run: cargo test --locked
       - run: cargo check --locked --no-default-features
 
+  # musl has a different getaddrinfo and iconv, which the glibc job cannot
+  # cover. Runs the suite and the static tarball build used for releases.
+  alpine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test and package in Alpine
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD":/src -w /src \
+            -e RUN_UID="$(id -u)" -e RUN_GID="$(id -g)" \
+            -e CARGO_TARGET_DIR=/tmp/target \
+            alpine:3.22 sh -c '
+              set -eu
+              apk add --no-cache rust cargo pkgconf build-base cmake perl \
+                libidn2-dev libidn2-static libunistring-static >/dev/null
+              cargo test --locked
+              ./scripts/build-alpine.sh "whois-$(uname -m)-unknown-linux-musl"
+            '
+
   msrv:
     runs-on: ubuntu-latest
     steps:

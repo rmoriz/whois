@@ -182,7 +182,12 @@ fn link_static_libidn2() -> bool {
     println!("cargo:rustc-link-search=native={}", unistring.display());
     println!("cargo:rustc-link-lib=static=idn2");
     println!("cargo:rustc-link-lib=static=unistring");
-    println!("cargo:rustc-link-lib=iconv");
+    // glibc and musl keep iconv in libc; macOS and OpenBSD need libiconv.
+    // Check the target, not the build host, so cross builds stay correct.
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os == "macos" || target_os == "openbsd" {
+        println!("cargo:rustc-link-lib=iconv");
+    }
     true
 }
 

@@ -1,5 +1,7 @@
 /target/
 /reference/
+/staging/
+/dist/
 /tests/tmp/
 /vendor/
 /debian/man/

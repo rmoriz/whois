@@ -14,6 +14,7 @@ on:
       - "debian/**"
       - "man/**"
       - "completions/**"
+      - "scripts/build-alpine.sh"
       - ".github/workflows/binaries.yml"
       - ".github/workflows/debian.yml"
   workflow_dispatch:
@@ -81,6 +82,39 @@ jobs:
           tar -czf "dist/${name}.tar.gz" -C staging "${name}"
           ls -l dist
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Static musl binaries: the glibc assets above do not run on Alpine.
+  musl:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    concurrency:
+      group: binaries-${{ github.ref }}-${{ matrix.target }}
+      cancel-in-progress: true
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build in Alpine
+        env:
+          NAME: whois-${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD":/src -w /src \
+            -e NAME="$NAME" \
+            -e RUN_UID="$(id -u)" -e RUN_GID="$(id -g)" \
+            alpine:3.22 sh -c './scripts/build-alpine.sh "$NAME"'
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.target }}
@@ -198,7 +232,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [debian, build, freebsd, openbsd, netbsd]
+    needs: [debian, build, musl, freebsd, openbsd, netbsd]
     runs-on: ubuntu-latest
     # Never cancel an upload halfway; a queued publish runs after this one.
     concurrency:

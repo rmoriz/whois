@@ -14,6 +14,8 @@ Prebuilt binaries are attached to the rolling
 | --- | --- |
 | Linux x86_64 | [`whois-x86_64-unknown-linux-gnu.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-linux-gnu.tar.gz) |
 | Linux aarch64 | [`whois-aarch64-unknown-linux-gnu.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-unknown-linux-gnu.tar.gz) |
+| Linux x86_64 (Alpine/musl) | [`whois-x86_64-unknown-linux-musl.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-linux-musl.tar.gz) |
+| Linux aarch64 (Alpine/musl) | [`whois-aarch64-unknown-linux-musl.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-unknown-linux-musl.tar.gz) |
 | macOS Intel | [`whois-x86_64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-apple-darwin.tar.gz) |
 | macOS Apple silicon | [`whois-aarch64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-apple-darwin.tar.gz) |
 | FreeBSD amd64 | [`whois-x86_64-unknown-freebsd.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-freebsd.tar.gz) |
@@ -65,6 +67,18 @@ FreeBSD:
 pkg install -y rust pkgconf libidn2
 cargo build --release
 ```
+
+Alpine Linux (musl):
+
+```sh
+apk add rust cargo pkgconf libidn2-dev build-base cmake perl
+cargo build --release
+apk add libidn2 libgcc   # runtime dependencies
+```
+
+The release tarballs for musl are built with `scripts/build-alpine.sh` inside
+Alpine and link libc, libidn2 and libunistring statically, so they run without
+extra packages.
 
 OpenBSD and NetBSD:
 
@@ -166,9 +180,10 @@ whois nic.google
 `~/.local/bin` must be on `PATH`; `/etc/whois.conf` and `~/.whois.conf` work as
 on Linux. WSL interop runs the binary, but there is no native `.exe` build.
 
-Release binaries are built for Linux x86_64/aarch64, macOS x86_64/aarch64 and
-FreeBSD/OpenBSD/NetBSD amd64 on tags matching `v*`. Every push to `main` that touches source, build files,
-data or translations also refreshes a rolling `latest` release. Assets use
+Release binaries are built for Linux x86_64/aarch64 (glibc and static musl),
+macOS x86_64/aarch64 and FreeBSD/OpenBSD/NetBSD amd64 on tags matching `v*`.
+Every push to `main` that touches source, build files, data or translations
+also refreshes a rolling `latest` release. Assets use
 stable target names (`whois-<target>.tar.gz`), so
 `/releases/latest/download/whois-x86_64-apple-darwin.tar.gz` always points at
 the newest build, just like a versioned release. `SHA256SUMS` ships alongside.
@@ -176,8 +191,11 @@ Dependabot keeps Cargo and GitHub Actions dependencies current.
 
 The macOS tarballs are self-contained: libidn2 and libunistring are linked
 statically, so only the system `libiconv` and `libSystem` remain
-(`WHOIS_STATIC_SYSTEM_LIBS=1` enables this when building locally). The Linux
-tarballs link `libidn2` and `libcrypt` dynamically, like Debian's own package.
+(`WHOIS_STATIC_SYSTEM_LIBS=1` enables this when building locally). The glibc
+Linux tarballs link `libidn2` and `libcrypt` dynamically, like Debian's own
+package. The musl tarballs are fully static and run on Alpine without extra
+packages; without libxcrypt, `mkpasswd` uses the pure-Rust fallbacks described
+above.
 The BSD tarballs are native VM builds for amd64 and need `libidn2` at runtime
 (`pkg install libidn2` / `pkg_add libidn2`); OpenBSD also needs `libiconv`
 (`pkg_add libiconv`), because its libc has no `iconv(3)`.

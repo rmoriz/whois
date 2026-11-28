@@ -39,9 +39,12 @@ impl Connection {
         let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
         hints.ai_family = libc::AF_UNSPEC;
         hints.ai_socktype = libc::SOCK_STREAM;
-        #[cfg(target_os = "linux")]
+        // glibc's AI_IDN lets getaddrinfo convert an IDN host itself. musl does
+        // not implement IDN there and rejects the unknown flag with
+        // EAI_BADFLAGS, so only set it for glibc targets.
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
         let flags = libc::AI_ADDRCONFIG | 0x0040; // glibc AI_IDN
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
         let flags = libc::AI_ADDRCONFIG;
         hints.ai_flags = flags;
 
