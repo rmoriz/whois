@@ -35,3 +35,7 @@ minreq = { version = "3", default-features = false, features = ["https-rustls"] 
 
 [profile.release]
 lto = true
+codegen-units = 1
+opt-level = "z"
+panic = "abort"
+strip = true
