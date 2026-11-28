@@ -315,12 +315,12 @@ fn generate_tables(out_dir: &std::path::Path) {
     out.push_str("pub static IPV4_ASSIGN: &[(u32, u32, ServerTarget)] = &[\n");
     for line in clean_lines("data/ip_del_recovered.h") {
         let Some(open) = line.find('{') else { continue };
-        let Some(close) = line.find('}') else {
-            continue;
+        let Some(close) = line[open..].find('}').map(|index| index + open) else {
+            panic!("ip_del_recovered.h: cannot parse {line:?}");
         };
         let fields: Vec<&str> = line[open + 1..close].split(',').map(str::trim).collect();
         if fields.len() != 3 {
-            continue;
+            panic!("ip_del_recovered.h: cannot parse {line:?}");
         }
         let net = fields[0].trim_end_matches("UL").parse::<u32>().unwrap();
         let mask = fields[1].trim_end_matches("UL").parse::<u32>().unwrap();
@@ -337,10 +337,11 @@ fn generate_tables(out_dir: &std::path::Path) {
         assert_eq!(octets.len(), 4, "bad IPv4 network {network}");
         let net = (octets[0] << 24) + (octets[1] << 16) + (octets[2] << 8) + octets[3];
         let prefix = prefix.parse::<u32>().unwrap();
-        let mask = if prefix == 0 {
-            0
-        } else {
-            !(0xffff_ffffu32 >> prefix)
+        assert!(prefix <= 32, "bad IPv4 prefix in {network}");
+        let mask = match prefix {
+            0 => 0,
+            32 => 0xffff_ffff,
+            _ => !(0xffff_ffffu32 >> prefix),
         };
         writeln!(out, "    ({net}, {mask}, {}),", server_expr(server.trim())).unwrap();
     }
