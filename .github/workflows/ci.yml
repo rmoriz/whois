@@ -74,7 +74,7 @@ jobs:
       - uses: vmactions/netbsd-vm@v1
         with:
           usesh: true
-          prepare: pkgin -y install rust libidn2 pkgconf
+          prepare: pkg_add rust libidn2 pkgconf
           run: cargo check --locked --all-targets
 
   data-lists:
