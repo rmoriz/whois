@@ -21,7 +21,13 @@ pub fn match_query_in(path: &Path, query: &[u8]) -> Result<Option<Vec<u8>>, Stri
     let mut file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("Cannot open {}: {error}", path.display())),
+        Err(error) => {
+            return Err(format!(
+                "Cannot open {}: {}",
+                path.display(),
+                io_error_text(&error)
+            ))
+        }
     };
 
     let mut pending: Vec<u8> = Vec::new();
@@ -31,9 +37,9 @@ pub fn match_query_in(path: &Path, query: &[u8]) -> Result<Option<Vec<u8>>, Stri
         // line crossing a read boundary is not emitted as a bogus fragment.
         while !eof && pending.len() < 512 {
             let mut chunk = [0u8; 512];
-            let read = file
-                .read(&mut chunk)
-                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+            let read = file.read(&mut chunk).map_err(|error| {
+                format!("Cannot read {}: {}", path.display(), io_error_text(&error))
+            })?;
             if read == 0 {
                 eof = true;
             } else {
@@ -72,6 +78,14 @@ pub fn match_query_in(path: &Path, query: &[u8]) -> Result<Option<Vec<u8>>, Stri
         if regex_matches(tokens[0], query)? {
             return Ok(Some(tokens[1].to_vec()));
         }
+    }
+}
+
+/// `strerror(3)` text without Rust's `(os error N)` suffix, matching `err_sys`.
+fn io_error_text(error: &std::io::Error) -> String {
+    match error.raw_os_error() {
+        Some(code) => String::from_utf8_lossy(&crate::error::strerror_bytes(code)).into_owned(),
+        None => error.to_string(),
     }
 }
 

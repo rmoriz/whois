@@ -56,3 +56,12 @@ fn two_token_fragment_does_not_truncate_the_server() {
         b"whois.example.net".to_vec()
     );
 }
+
+#[test]
+fn io_errors_use_strerror_text() {
+    let dir = std::env::temp_dir().join("whois-conf-test-dir");
+    std::fs::create_dir_all(&dir).unwrap();
+    let error = match_query_in(&dir, b"example.net").unwrap_err();
+    assert!(error.starts_with("Cannot read "), "{error}");
+    assert!(!error.contains("(os error"), "{error}");
+}
