@@ -410,7 +410,7 @@ fn query_server(
 ) -> Option<Vec<u8>> {
     let mut connection = match Connection::open(host, port) {
         Ok(connection) => connection,
-        Err(error) => error::err_quit(&error.to_string()),
+        Err(error) => error::err_quit_bytes(error.as_bytes()),
     };
 
     let mut request = query.to_vec();

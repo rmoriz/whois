@@ -11,12 +11,31 @@ use std::sync::atomic::{AtomicI32, Ordering};
 static SOCKFD: AtomicI32 = AtomicI32::new(-1);
 
 #[derive(Debug)]
-pub struct NetError(String);
+pub struct NetError(Vec<u8>);
+
+impl NetError {
+    fn new(message: Vec<u8>) -> Self {
+        Self(message)
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
 
 impl fmt::Display for NetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&String::from_utf8_lossy(&self.0))
     }
+}
+
+fn getaddrinfo_error(host: &[u8], detail: &[u8]) -> NetError {
+    let mut message = Vec::with_capacity(14 + host.len() + 2 + detail.len());
+    message.extend_from_slice(b"getaddrinfo(");
+    message.extend_from_slice(host);
+    message.extend_from_slice(b"): ");
+    message.extend_from_slice(detail);
+    NetError::new(message)
 }
 
 pub struct Connection {
@@ -31,10 +50,10 @@ impl Connection {
         }
 
         let node = CString::new(host)
-            .map_err(|_| NetError("getaddrinfo: host contains NUL".to_string()))?;
+            .map_err(|_| NetError::new(b"getaddrinfo: host contains NUL".to_vec()))?;
         let service_bytes = port.unwrap_or(b"nicname");
         let service = CString::new(service_bytes)
-            .map_err(|_| NetError("getaddrinfo: service contains NUL".to_string()))?;
+            .map_err(|_| NetError::new(b"getaddrinfo: service contains NUL".to_vec()))?;
 
         let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
         hints.ai_family = libc::AF_UNSPEC;
@@ -51,19 +70,21 @@ impl Connection {
         let mut result: *mut libc::addrinfo = std::ptr::null_mut();
         let rc = unsafe { libc::getaddrinfo(node.as_ptr(), service.as_ptr(), &hints, &mut result) };
         if rc != 0 {
-            let host = String::from_utf8_lossy(host);
             if rc == libc::EAI_SYSTEM {
                 let code = io::Error::last_os_error().raw_os_error().unwrap_or(0);
-                return Err(NetError(format!(
-                    "getaddrinfo({host}): {}",
-                    crate::error::strerror(code)
-                )));
+                return Err(getaddrinfo_error(
+                    host,
+                    &crate::error::strerror_bytes(code),
+                ));
             }
-            let message = unsafe { CStr::from_ptr(libc::gai_strerror(rc)) };
-            return Err(NetError(format!(
-                "getaddrinfo({host}): {}",
-                message.to_string_lossy()
-            )));
+            let pointer = unsafe { libc::gai_strerror(rc) };
+            let detail = if pointer.is_null() {
+                format!("error {rc}").into_bytes()
+            } else {
+                // SAFETY: gai_strerror returns a NUL-terminated static string.
+                unsafe { CStr::from_ptr(pointer) }.to_bytes().to_vec()
+            };
+            return Err(getaddrinfo_error(host, &detail));
         }
 
         let mut current = result;
@@ -86,6 +107,8 @@ impl Connection {
                         }
                     }
                 }
+            } else {
+                last_error = Some(io::Error::last_os_error());
             }
             current = info.ai_next;
         }
@@ -104,11 +127,13 @@ impl Connection {
             None => {
                 let detail = last_error
                     .map(|error| match error.raw_os_error() {
-                        Some(code) => crate::error::strerror(code),
-                        None => error.to_string(),
+                        Some(code) => crate::error::strerror_bytes(code),
+                        None => error.to_string().into_bytes(),
                     })
-                    .unwrap_or_else(|| "no addresses".to_string());
-                Err(NetError(format!("connect: {detail}")))
+                    .unwrap_or_else(|| b"no addresses".to_vec());
+                let mut message = b"connect: ".to_vec();
+                message.extend_from_slice(&detail);
+                Err(NetError::new(message))
             }
         }
     }
@@ -177,6 +202,20 @@ impl Drop for Connection {
         unsafe {
             libc::close(self.fd);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::getaddrinfo_error;
+
+    #[test]
+    fn getaddrinfo_error_keeps_raw_host_bytes() {
+        let error = getaddrinfo_error(b"caf\xe9.invalid", b"Name or service not known");
+        assert_eq!(
+            error.as_bytes(),
+            b"getaddrinfo(caf\xe9.invalid): Name or service not known"
+        );
     }
 }
 

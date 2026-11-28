@@ -4,34 +4,47 @@
 use std::ffi::CStr;
 use std::io::Write;
 
-/// `strerror(3)` for an errno value.
-pub fn strerror(code: i32) -> String {
+/// `strerror(3)` as raw bytes; the message follows the locale's codeset.
+pub fn strerror_bytes(code: i32) -> Vec<u8> {
     unsafe {
         let pointer = libc::strerror(code);
         if pointer.is_null() {
-            format!("error {code}")
+            format!("error {code}").into_bytes()
         } else {
-            CStr::from_ptr(pointer).to_string_lossy().into_owned()
+            // SAFETY: strerror returns a NUL-terminated string in a static or
+            // thread-local buffer. Copy it before calling anything else.
+            CStr::from_ptr(pointer).to_bytes().to_vec()
         }
     }
 }
 
-/// Prints `msg` plus a newline to stderr and exits with status 2.
-pub fn err_quit(msg: &str) -> ! {
+/// [`strerror_bytes`] lossily decoded, for callers that need a `String`.
+pub fn strerror(code: i32) -> String {
+    String::from_utf8_lossy(&strerror_bytes(code)).into_owned()
+}
+
+/// Writes `msg` plus a newline to stderr and exits with status 2.
+pub fn err_quit_bytes(msg: &[u8]) -> ! {
     let stderr = std::io::stderr();
     let mut handle = stderr.lock();
-    let _ = writeln!(handle, "{msg}");
+    let _ = handle.write_all(msg);
+    let _ = handle.write_all(b"\n");
     let _ = handle.flush();
     std::process::exit(2);
 }
 
+/// Prints `msg` plus a newline to stderr and exits with status 2.
+pub fn err_quit(msg: &str) -> ! {
+    err_quit_bytes(msg.as_bytes())
+}
+
 /// Prints `<prefix>: <strerror(code)>` to stderr and exits with status 2.
 pub fn err_sys_errno(prefix: &str, code: i32) -> ! {
-    let stderr = std::io::stderr();
-    let mut handle = stderr.lock();
-    let _ = writeln!(handle, "{prefix}: {}", strerror(code));
-    let _ = handle.flush();
-    std::process::exit(2);
+    let mut message = Vec::with_capacity(prefix.len() + 2 + 32);
+    message.extend_from_slice(prefix.as_bytes());
+    message.extend_from_slice(b": ");
+    message.extend_from_slice(&strerror_bytes(code));
+    err_quit_bytes(&message)
 }
 
 /// Prints `<prefix>: <strerror(errno)>` to stderr and exits with status 2.
