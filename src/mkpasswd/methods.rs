@@ -318,18 +318,25 @@ pub fn build_salt(
     Ok(salt)
 }
 
+/// Fills `bytes` from the OS RNG, aborting instead of hashing zeroed salt.
+pub(crate) fn fill_entropy(bytes: &mut [u8]) {
+    if getrandom::fill(bytes).is_err() {
+        crate::error::err_quit("getrandom failed");
+    }
+}
+
 fn random_length(min: u32, max: u32) -> u32 {
     if max <= min {
         return min;
     }
     let mut byte = [0u8; 1];
-    let _ = getrandom::fill(&mut byte);
+    fill_entropy(&mut byte);
     min + (byte[0] as u32 % (max - min + 1))
 }
 
 fn random_salt(length: usize) -> Vec<u8> {
     let mut entropy = vec![0u8; length];
-    let _ = getrandom::fill(&mut entropy);
+    fill_entropy(&mut entropy);
     entropy
         .iter()
         .map(|&byte| VALID_SALTS[(byte as usize) % VALID_SALTS.len()])

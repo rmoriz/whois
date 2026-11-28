@@ -188,7 +188,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
     let generate = salt_arg.as_deref().is_none_or(|salt| salt.is_empty());
     let salt = if generate {
         let mut entropy = [0u8; 64];
-        let _ = getrandom::fill(&mut entropy);
+        methods::fill_entropy(&mut entropy);
         let gen_rounds = if method.rounds == methods::RoundsKind::Log2 {
             rounds.max(5)
         } else {

@@ -62,3 +62,12 @@ fn sm3_is_absent_without_new_libxcrypt() {
     assert!(find(b"sm3crypt").is_none());
     assert!(find(b"sm3_yescrypt").is_none());
 }
+
+#[test]
+fn random_salts_only_use_valid_characters() {
+    let salt = build_salt(find(b"md5crypt").unwrap(), None, 0, None, None).unwrap();
+    assert_eq!(salt.len(), "$1$".len() + 8);
+    assert!(salt["$1$".len()..]
+        .bytes()
+        .all(|b| VALID_SALTS.contains(&b)));
+}
