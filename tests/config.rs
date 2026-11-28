@@ -39,3 +39,20 @@ fn rule_crossing_the_read_boundary_is_not_split() {
         b"whois.example.net".to_vec()
     );
 }
+
+#[test]
+fn two_token_fragment_does_not_truncate_the_server() {
+    let dir = std::env::temp_dir().join("whois-conf-test-boundary-two");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("whois.conf");
+    // The rule starts at offset 491, so the first 512-byte read ends inside
+    // the server name. The fragment has two tokens and must not be matched.
+    let mut content = vec![b'#'; 490];
+    content.push(b'\n');
+    content.extend_from_slice(b"\\.example\\.net$ whois.example.net\n");
+    std::fs::write(&path, &content).unwrap();
+    assert_eq!(
+        match_query_in(&path, b"host.example.net").unwrap().unwrap(),
+        b"whois.example.net".to_vec()
+    );
+}
