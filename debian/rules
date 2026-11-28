@@ -3,6 +3,11 @@
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all future=+lfs
 
+# The Debian package links libidn2 and libxcrypt dynamically, so they stay
+# real runtime dependencies instead of embedded copies. Static linking is
+# only meant for the self-contained macOS release tarballs.
+unexport WHOIS_STATIC_SYSTEM_LIBS
+
 VENDOR_DIR := $(CURDIR)/vendor
 
 %:

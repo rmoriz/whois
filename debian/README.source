@@ -20,6 +20,20 @@ The unit and golden tests are not part of the package build: the fidelity
 tests need a local build of the C reference and network access. CI runs
 them for every push.
 
+Linking
+-------
+
+The binaries link libidn2, libxcrypt, libgcc_s and libc dynamically, and
+${shlibs:Depends} turns them into package dependencies. debian/rules unsets
+WHOIS_STATIC_SYSTEM_LIBS so a static build cannot happen by accident;
+static linking of the system libraries is only for the self-contained
+macOS release tarballs.
+
+The Rust crates and the Rust standard library are linked statically, which
+is how Debian's Rust packages are built; there is no usable shared libstd
+to link against. The pure-idn feature is not enabled: the package builds
+against libidn2-dev.
+
 Version scheme
 --------------
 
