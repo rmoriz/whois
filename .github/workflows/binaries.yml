@@ -263,9 +263,11 @@ jobs:
             | sort -z | xargs -0 sha256sum > SHA256SUMS
           # A skipped BSD build keeps its previously published tarball; keep
           # its checksum too instead of publishing an incomplete SHA256SUMS.
+          # .deb assets are rebuilt every run and the old versioned names are
+          # pruned below, so their old checksums are not carried over.
           if [ -s ../previous/SHA256SUMS ]; then
             awk 'NR == FNR { present[$2] = 1; print; next }
-                 !($2 in present)' SHA256SUMS ../previous/SHA256SUMS > merged
+                 !($2 in present) && $2 !~ /\.deb$/' SHA256SUMS ../previous/SHA256SUMS > merged
             mv merged SHA256SUMS
           fi
           cat SHA256SUMS
@@ -296,6 +298,16 @@ jobs:
               --title "$title" --notes "$notes"
           fi
           gh release upload "$tag" dist/* --clobber
+          # Drop obsolete versioned .deb assets; the stable names replace them.
+          gh release view "$tag" --json assets -q '.assets[].name' |
+            while IFS= read -r asset; do
+              case "$asset" in
+                whois-rmoriz_amd64.deb|whois-rmoriz_arm64.deb) ;;
+                whois-rmoriz_*.deb)
+                  gh release delete-asset "$tag" "$asset" --yes
+                  ;;
+              esac
+            done
           git tag -f "$tag" "$GITHUB_SHA"
           git push --force origin "refs/tags/$tag"
           gh release edit "$tag" --draft=false --latest --prerelease=false \
