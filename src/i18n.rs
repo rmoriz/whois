@@ -616,9 +616,9 @@ mod tests {
 
     #[test]
     fn trailing_garbage_uses_the_default_rule() {
-        // `1;` parses as the constant 1 but the expression is not valid;
-        // the English fallback is index 0 for n == 1.
-        assert_eq!(plural_index("1;", 2, 1), 0);
-        assert_eq!(plural_index("1;", 2, 2), 1);
+        // A catalog can carry a truncated expression like `n == 1 x`;
+        // the parser must not select an index from the partial `n == 1`.
+        assert_eq!(plural_index("n == 1 x", 2, 1), 0);
+        assert_eq!(plural_index("n == 1 x", 2, 2), 1);
     }
 }
