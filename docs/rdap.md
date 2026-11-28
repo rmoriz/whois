@@ -85,9 +85,10 @@ checked first, followed by the embedded IANA bootstrap snapshot
 `scripts/update-rdap-bootstrap.sh`. `--whois`, `-h`, `-p`, `-I`, RIPE flags and
 `whois.conf` still force WHOIS.
 
-TLDs missing from the bootstrap — currently e.g. `.de`, even though DENIC
-operates RDAP — need `-h` or an entry in the default table; otherwise they stay
-on WHOIS.
+TLDs missing from the bootstrap — currently e.g. `.de` (DENIC) and `.ws`
+(whose published WHOIS server is intermittent, while `https://rdap.website.ws/`
+works) — need `-h` or an entry in the default table; otherwise they stay on
+WHOIS. Both are configured in `data/rdap_defaults`.
 
 `data/rdap_defaults` is an opt-in table `tld<TAB>base-url` compiled into a
 lookup table at build time:

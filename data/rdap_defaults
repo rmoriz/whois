@@ -1,9 +1,9 @@
 # TLD	RDAP base URL
 #
-# Opt-in table for switching the default from WHOIS to RDAP per TLD.
+# Overrides for TLDs with RDAP that the IANA bootstrap does not list.
 # Entries are matched against the end of the normalized (punycode) query.
-# First match wins. Examples:
+# First match wins.
 #
-# de	https://rdap.denic.de/
-# com	https://rdap.verisign.com/com/v1/
-# app	https://pubapi.registry.google/rdap/
+# .ws: the published WHOIS server (whois.website.ws) is intermittent;
+# https://rdap.website.ws/ is reliable.
+ws	https://rdap.website.ws/
