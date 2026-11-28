@@ -1,0 +1,67 @@
+name: Debian package
+
+# Reusable: builds debian/ inside a Debian trixie container, lints the
+# package and runs the autopkgtest smoke script against the installed deb.
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner whose CPU architecture matches arch
+        required: true
+        type: string
+      arch:
+        description: Debian architecture of the resulting package
+        required: true
+        type: string
+      upload:
+        description: Upload the .deb as a workflow artifact
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    container: debian:trixie
+    steps:
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates build-essential debhelper dpkg-dev cargo rustc \
+            pkg-config libidn2-dev libcrypt-dev lintian
+          test "$(dpkg --print-architecture)" = "${{ inputs.arch }}"
+
+      - uses: actions/checkout@v7
+
+      - name: Build package
+        run: dpkg-buildpackage -us -uc -b
+
+      - name: Lint package
+        run: lintian --fail-on error ../whois-rmoriz_*.deb
+
+      - name: Smoke test installed package
+        run: |
+          set -euo pipefail
+          dpkg -i ../whois-rmoriz_*.deb
+          sh debian/tests/smoke
+
+      - name: Stage package
+        if: inputs.upload
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp ../whois-rmoriz_*.deb dist/
+          sha256sum dist/*.deb
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.upload
+        with:
+          name: dist-deb-${{ inputs.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

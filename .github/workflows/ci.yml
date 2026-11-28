@@ -100,6 +100,12 @@ jobs:
       - run: ./scripts/generate-ip6-list.py --check
       - run: cargo test --locked --test tables
 
+  debian:
+    uses: ./.github/workflows/debian.yml
+    with:
+      runner: ubuntu-latest
+      arch: amd64
+
   golden:
     runs-on: ubuntu-latest
     steps:

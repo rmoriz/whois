@@ -33,6 +33,16 @@ whois nic.google
 The formula installs `whois-rmoriz` and `mkpasswd-rmoriz`, so the commands do
 not shadow `/usr/bin/whois` or the `mkpasswd` shipped with `expect`.
 
+Debian and Ubuntu packages for amd64 and arm64 are attached to the same
+releases:
+
+```sh
+sudo apt install ./whois-rmoriz_<version>_amd64.deb
+```
+
+They install `whois-rmoriz` and `mkpasswd-rmoriz` next to Debian's `whois`
+package; see `debian/README.Debian` for the details.
+
 ## Building
 
 Debian/Ubuntu:
