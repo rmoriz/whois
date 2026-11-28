@@ -116,6 +116,26 @@ DNSSEC with DS/DNSKEY data, links, IDN variants, redactions and notices. Use
 `--json` to print the unmodified JSON body instead. HTTP errors go to stderr
 with status 1, network/TLS errors with status 2.
 
+## Updating data lists
+
+`data/` is the source of truth for the generated tables; `reference/` is only
+the frozen 5.6.6 C reference. For the ASN table:
+
+```sh
+scripts/update-as-list.sh              # current upstream master
+scripts/update-as-list.sh path/to/list # local file
+```
+
+The format is `first last server`, or `a.b c.d server` for 32-bit ranges.
+`server` is either a hostname or a shorthand (`ripe` → `whois.ripe.net`;
+`apnic`, `arin`, `lacnic`, `afrinic`, …). Ranges must be sorted by their upper
+bound — `build.rs` rejects unsorted input. Keep the catch-all and private ASN
+blocks in place. The script then runs `cargo test --test tables`, which
+regenerates the table and compares it with `data/as_del_list`.
+
+Allocations that upstream has not picked up yet can be added manually; rerun
+`cargo test --test tables` afterwards.
+
 ## Client identification
 
 - WHOIS sends `-V rmoriz/0.1.0` to RIPE-like servers (overridable with

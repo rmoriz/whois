@@ -293,19 +293,19 @@ fn generate_tables(out_dir: &std::path::Path) {
     out.push_str("];\n\n");
 
     out.push_str("pub static ASN_ASSIGN: &[(u32, u32, ServerTarget)] = &[\n");
+    let mut previous_last = 0u32;
     for line in clean_lines("data/as_del_list") {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if fields.len() != 3 {
             panic!("as_del_list: cannot parse {line:?}");
         }
-        writeln!(
-            out,
-            "    ({}, {}, {}),",
-            asn_number(fields[0]),
-            asn_number(fields[1]),
-            server_expr(fields[2])
-        )
-        .unwrap();
+        let first = asn_number(fields[0]);
+        let last = asn_number(fields[1]);
+        if last < previous_last {
+            panic!("as_del_list: ranges are not sorted by upper bound at {line:?}");
+        }
+        previous_last = last;
+        writeln!(out, "    ({first}, {last}, {}),", server_expr(fields[2])).unwrap();
     }
     out.push_str("];\n\n");
 

@@ -35,8 +35,8 @@ fn generated_lists_are_complete() {
     assert_eq!(nic_handles_post().len(), 25);
 }
 
-fn reference_lines(name: &str) -> Option<Vec<String>> {
-    let path = std::path::Path::new("reference").join(name);
+fn data_lines(name: &str) -> Option<Vec<String>> {
+    let path = std::path::Path::new("data").join(name);
     let text = std::fs::read_to_string(path).ok()?;
     Some(
         text.lines()
@@ -49,12 +49,8 @@ fn reference_lines(name: &str) -> Option<Vec<String>> {
 }
 
 #[test]
-fn generated_tables_match_reference_lists() {
-    if !std::path::Path::new("reference/tld_serv_list").exists() {
-        return;
-    }
-
-    let domains: Vec<String> = reference_lines("tld_serv_list")
+fn generated_tables_match_data_lists() {
+    let domains: Vec<String> = data_lines("tld_serv_list")
         .unwrap()
         .iter()
         .map(|line| {
@@ -70,8 +66,8 @@ fn generated_tables_match_reference_lists() {
         assert_eq!(expected, actual);
     }
 
-    let ipv4_lines = reference_lines("ip_del_list").unwrap();
-    let recovered: Vec<String> = reference_lines("ip_del_recovered.h")
+    let ipv4_lines = data_lines("ip_del_list").unwrap();
+    let recovered: Vec<String> = data_lines("ip_del_recovered.h")
         .unwrap()
         .into_iter()
         .filter(|line| line.contains('{'))
@@ -94,10 +90,10 @@ fn generated_tables_match_reference_lists() {
             .any(|(n, m, _)| *n == net && *m == mask));
     }
 
-    let ipv6_lines = reference_lines("ip6_del_list").unwrap();
+    let ipv6_lines = data_lines("ip6_del_list").unwrap();
     assert_eq!(ipv6_lines.len(), ipv6_assign().len());
 
-    let asn_lines = reference_lines("as_del_list").unwrap();
+    let asn_lines = data_lines("as_del_list").unwrap();
     assert_eq!(asn_lines.len(), asn_assign().len());
     for line in &asn_lines {
         let fields: Vec<&str> = line.split_whitespace().collect();
@@ -117,15 +113,15 @@ fn generated_tables_match_reference_lists() {
     }
 
     assert_eq!(
-        reference_lines("new_gtlds_list").unwrap().len(),
+        data_lines("new_gtlds_list").unwrap().len(),
         new_gtlds().len()
     );
     assert_eq!(
-        reference_lines("nic_handles_list").unwrap().len(),
+        data_lines("nic_handles_list").unwrap().len(),
         nic_handles_post().len()
     );
     assert_eq!(
-        reference_lines("servers_charset_list").unwrap().len(),
+        data_lines("servers_charset_list").unwrap().len(),
         servers_charset().len()
     );
 }
