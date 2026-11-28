@@ -49,3 +49,67 @@ pub fn to_ascii(_domain: &[u8]) -> Option<Vec<u8>> {
     // unchanged when libidn is not compiled in.
     None
 }
+
+/// Emoji-aware conversion: IDNA first, then raw Punycode for labels that
+/// IDNA rejects but that contain emoji code points.
+///
+/// The IDNA pass is essential: some emoji are compatibility characters that
+/// map to ASCII or Japanese text (e.g. Ⓜ️ -> m, ℹ️ -> i, ™️ -> tm, 🈁 -> ココ)
+/// and must not be punycoded. Variation selectors and ZWJ sequences are kept
+/// verbatim; registries may use a different sequence.
+pub fn to_ascii_emoji(domain: &[u8]) -> Option<Vec<u8>> {
+    if let Some(ascii) = to_ascii(domain) {
+        return Some(ascii);
+    }
+
+    let text = std::str::from_utf8(domain).ok()?;
+    let mut labels = Vec::new();
+    for label in text.split('.') {
+        if label.is_ascii() {
+            labels.push(label.to_ascii_lowercase());
+            continue;
+        }
+        if let Some(ascii) = to_ascii(label.as_bytes()) {
+            labels.push(String::from_utf8_lossy(&ascii).into_owned());
+            continue;
+        }
+        if !label.chars().any(is_emoji_char) {
+            return None;
+        }
+        let normalized: String = {
+            use unicode_normalization::UnicodeNormalization;
+            label.nfc().collect()
+        };
+        let encoded = punycode::encode(&normalized).ok()?;
+        let candidate = format!("xn--{encoded}");
+        if candidate.len() > 63 {
+            return None;
+        }
+        labels.push(candidate);
+    }
+    Some(labels.join(".").into_bytes())
+}
+
+fn is_emoji_char(character: char) -> bool {
+    matches!(
+        character as u32,
+        0x00A9 | 0x00AE
+            | 0x203C
+            | 0x2049
+            | 0x20E3
+            | 0x2122
+            | 0x2139
+            | 0x2190..=0x21FF
+            | 0x24C2
+            | 0x2600..=0x27BF
+            | 0x2900..=0x297F
+            | 0x2B00..=0x2BFF
+            | 0x3030
+            | 0x303D
+            | 0x3297
+            | 0x3299
+            | 0x1F000..=0x1FAFF
+            | 0xFE0E
+            | 0xFE0F
+    )
+}

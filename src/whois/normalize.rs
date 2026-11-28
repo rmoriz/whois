@@ -5,6 +5,11 @@ use crate::idn;
 
 /// Removes trailing dots/blanks and converts the last token to punycode.
 pub fn normalize_domain(domain: &[u8]) -> Vec<u8> {
+    normalize_domain_with(domain, false)
+}
+
+/// Like [`normalize_domain`], optionally enabling the emoji fallback.
+pub fn normalize_domain_with(domain: &[u8], emoji: bool) -> Vec<u8> {
     let mut result = domain.to_vec();
     while result.len() > 1 && matches!(result.last(), Some(b'.') | Some(b' ') | Some(b'\t')) {
         result.pop();
@@ -16,7 +21,7 @@ pub fn normalize_domain(domain: &[u8]) -> Vec<u8> {
 
     if let Some(space) = result.iter().rposition(|&byte| byte == b' ') {
         let (prefix, last) = result.split_at(space + 1);
-        if let Some(ascii) = idn::to_ascii(last) {
+        if let Some(ascii) = convert(last, emoji) {
             let mut combined = prefix.to_vec();
             combined.extend(ascii);
             return combined;
@@ -24,7 +29,15 @@ pub fn normalize_domain(domain: &[u8]) -> Vec<u8> {
         return result;
     }
 
-    idn::to_ascii(&result).unwrap_or(result)
+    convert(&result, emoji).unwrap_or(result)
+}
+
+fn convert(domain: &[u8], emoji: bool) -> Option<Vec<u8>> {
+    if emoji {
+        idn::to_ascii_emoji(domain)
+    } else {
+        idn::to_ascii(domain)
+    }
 }
 
 /// Splits `host`, `host:port`, `[v6]:port` and bare IPv6 literals.

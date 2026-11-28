@@ -31,6 +31,7 @@ pub struct Cli {
     pub client_tag: Vec<u8>,
     pub mode: Option<QueryMode>,
     pub raw_json: bool,
+    pub emoji: bool,
 }
 
 static LONGOPTS: &[OptDef] = &[
@@ -244,6 +245,11 @@ static LONGOPTS: &[OptDef] = &[
         has_arg: HasArg::No,
         val: 22,
     },
+    OptDef {
+        name: "emoji",
+        has_arg: HasArg::No,
+        val: 23,
+    },
 ];
 
 pub fn parse_from(argv: Vec<OsString>) -> Cli {
@@ -262,6 +268,7 @@ pub fn parse_from(argv: Vec<OsString>) -> Cli {
         client_tag: crate::IDSTRING.as_bytes().to_vec(),
         mode: None,
         raw_json: false,
+        emoji: false,
     };
 
     for opt in options {
@@ -285,7 +292,7 @@ pub fn parse_from(argv: Vec<OsString>) -> Cli {
         cli.hide_discl = true;
     }
 
-    cli.query = normalize::normalize_domain(&cli.query);
+    cli.query = normalize::normalize_domain_with(&cli.query, cli.emoji);
     cli
 }
 
@@ -333,6 +340,7 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
         20 => cli.mode = Some(QueryMode::Rdap),
         21 => cli.mode = Some(QueryMode::Whois),
         22 => cli.raw_json = true,
+        23 => cli.emoji = true,
         code if code == b'h' as i32 => {
             if let Some(arg) = &option.arg {
                 cli.server = Some(arg.as_bytes().to_vec());

@@ -190,3 +190,82 @@ fn idn_works_in_c_locale() {
         "IDN must be converted even under LANG=C, got: {stdout}"
     );
 }
+
+#[test]
+fn emoji_mode_converts_rejected_emoji() {
+    use whois::whois::normalize::normalize_domain_with;
+
+    assert_eq!(
+        normalize_domain_with("🍕.ws".as_bytes(), true),
+        b"xn--vi8h.ws".to_vec()
+    );
+    assert_eq!(
+        normalize_domain_with("💩.la".as_bytes(), true),
+        b"xn--ls8h.la".to_vec()
+    );
+    assert_eq!(
+        normalize_domain_with("☕.ws".as_bytes(), true),
+        b"xn--53h.ws".to_vec()
+    );
+    assert_eq!(
+        normalize_domain_with("❤.ws".as_bytes(), true),
+        b"xn--qei.ws".to_vec()
+    );
+}
+
+#[test]
+fn emoji_mode_preserves_variation_selectors() {
+    use whois::whois::normalize::normalize_domain_with;
+
+    // The emoji presentation selector is part of the queried code points.
+    assert_eq!(
+        normalize_domain_with("❤️.ws".as_bytes(), true),
+        b"xn--qei9934e.ws".to_vec()
+    );
+}
+
+#[test]
+fn emoji_mode_uses_idna_for_non_punycode_emoji() {
+    use whois::whois::normalize::normalize_domain_with;
+
+    // These compatibility emoji map to text and must not become xn-- names.
+    assert_eq!(
+        normalize_domain_with("Ⓜ️icrosoft.com".as_bytes(), true),
+        b"microsoft.com".to_vec()
+    );
+    assert_eq!(
+        normalize_domain_with("ℹ️nstagram.com".as_bytes(), true),
+        b"instagram.com".to_vec()
+    );
+    assert_eq!(
+        normalize_domain_with("™️z.com".as_bytes(), true),
+        b"tmz.com".to_vec()
+    );
+    assert_eq!(
+        normalize_domain_with("🈁.jp".as_bytes(), true),
+        b"xn--tcka.jp".to_vec()
+    );
+    assert_eq!(
+        normalize_domain_with("㊗️.jp".as_bytes(), true),
+        b"xn--bjz.jp".to_vec()
+    );
+}
+
+#[test]
+fn emoji_mode_leaves_normal_idn_and_invalid_text_alone() {
+    use whois::whois::normalize::normalize_domain_with;
+
+    assert_eq!(
+        normalize_domain_with("münchen.de".as_bytes(), true),
+        b"xn--mnchen-3ya.de".to_vec()
+    );
+    assert_eq!(
+        normalize_domain_with("🍕.ws".as_bytes(), false),
+        "🍕.ws".as_bytes().to_vec()
+    );
+    // U+2180 is not an emoji and IDNA rejects it.
+    assert_eq!(
+        normalize_domain_with("ↀ.example".as_bytes(), true),
+        "ↀ.example".as_bytes().to_vec()
+    );
+}

@@ -511,6 +511,7 @@ mod tests {
             client_tag: Vec::new(),
             mode,
             raw_json: false,
+            emoji: false,
         }
     }
 

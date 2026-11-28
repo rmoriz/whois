@@ -136,6 +136,22 @@ regenerates the table and compares it with `data/as_del_list`.
 Allocations that upstream has not picked up yet can be added manually; rerun
 `cargo test --test tables` afterwards.
 
+## Emoji domains
+
+Emoji are not valid IDNA2008 and the normal client (like the C original) passes
+them through unchanged. Use `--emoji` for a conservative conversion:
+
+```sh
+whois --emoji 🍕.ws          # queries xn--vi8h.ws
+whois --emoji Ⓜ️icrosoft.com # queries microsoft.com
+```
+
+IDNA/UTS-46 runs first, so compatibility emoji that map to text (`Ⓜ️`→`m`,
+`ℹ️`→`i`, `™️`→`tm`, `🈁`→`ココ`) are not punycoded. Only labels that IDNA
+rejects and that contain emoji code points are encoded with raw Punycode
+(`🍕`→`xn--vi8h`). Variation selectors and ZWJ sequences are kept verbatim; if
+a registry used a different sequence, pass the `xn--` form directly.
+
 ## Client identification
 
 - WHOIS sends `-V rmoriz/0.1.0` to RIPE-like servers (overridable with

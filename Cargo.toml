@@ -27,6 +27,8 @@ pure-idn = ["dep:idna"]
 libc = "0.2"
 idna = { version = "0.5", optional = true }
 pwhash = "1"
+punycode = "0.4"
+unicode-normalization = "0.1"
 getrandom = "0.4"
 serde_json = "1"
 minreq = { version = "3", default-features = false, features = ["https-rustls"] }

@@ -141,3 +141,39 @@ fn version_names_project_upstream_and_license() {
         "whois/rmoriz 0.1.0\n\nBased on whois 5.6.6 by Marco d'Itri.\n\nCopyright (C) 2026 Roland Moriz\nhttps://github.com/rmoriz/whois\n\nLicense GPL-2.0-or-later.\n"
     );
 }
+
+#[test]
+fn emoji_mode_sends_punycode_to_the_server() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::process::Command;
+    use std::sync::mpsc;
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0u8; 64];
+        while !request.ends_with(b"\r\n") {
+            let read = socket.read(&mut buffer).unwrap();
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..read]);
+        }
+        sender.send(request).unwrap();
+        socket.write_all(b"Name: X\r\n").unwrap();
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_whois"))
+        .args(["--emoji", "-h", "127.0.0.1", "-p", &port])
+        .arg("🍕.ws")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(receiver.recv().unwrap(), b"xn--vi8h.ws\r\n");
+}
