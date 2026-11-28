@@ -42,8 +42,8 @@ jobs:
       - run: brew install libidn2 libxcrypt pkg-config gettext
       - run: cargo test --locked
 
-  # Best effort: the port targets Unix APIs, but FreeBSD is not covered by
-  # the golden reference. A failure here is reported without blocking CI.
+  # Best effort: the BSD libcs differ from glibc and are not covered by the
+  # golden reference. Failures are reported without blocking CI.
   freebsd:
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -52,7 +52,29 @@ jobs:
       - uses: vmactions/freebsd-vm@v1
         with:
           usesh: true
-          prepare: pkg install -y rust pkgconf
+          prepare: pkg install -y rust pkgconf libidn2
+          run: cargo check --locked --all-targets
+
+  openbsd:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg_add rust libidn2
+          run: cargo check --locked --all-targets
+
+  netbsd:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkgin -y install rust libidn2 pkgconf
           run: cargo check --locked --all-targets
 
   data-lists:

@@ -176,7 +176,12 @@ fn reset_getopt() {
     unsafe {
         optind = 1;
     }
-    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd"
+    ))]
     unsafe {
         extern "C" {
             static mut optreset: libc::c_int;
