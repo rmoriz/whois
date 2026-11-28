@@ -72,7 +72,7 @@ impl Recoder {
                 break;
             }
 
-            match errno() {
+            match std::io::Error::last_os_error().raw_os_error().unwrap_or(0) {
                 libc::E2BIG => {
                     let new_size = if out_size < 1024 {
                         1024
@@ -111,17 +111,6 @@ impl Drop for Recoder {
                 iconv_close(self.handle);
             }
         }
-    }
-}
-
-fn errno() -> c_int {
-    #[cfg(target_os = "macos")]
-    unsafe {
-        *libc::__error()
-    }
-    #[cfg(not(target_os = "macos"))]
-    unsafe {
-        *libc::__errno_location()
     }
 }
 

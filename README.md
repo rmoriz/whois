@@ -69,6 +69,16 @@ overridden.
 - `src/mkpasswd/` — methods, salt construction, CLI
 - `tests/fidelity.rs` — golden harness
 
+## Platforms
+
+Linux (x86_64 and aarch64) and macOS (x86_64) are built and tested in CI;
+FreeBSD is a best-effort build check. Windows is **not supported**: the port
+relies on Unix `getopt_long`, POSIX regex, signals, `iconv` and Unix domain
+socket/errno semantics.
+
+Release binaries are built for Linux x86_64/aarch64 and macOS x86_64 on tags
+matching `v*`; Dependabot keeps Cargo and GitHub Actions dependencies current.
+
 ## Client identification
 
 - WHOIS sends `-V rmoriz/0.1.0` to RIPE-like servers (overridable with

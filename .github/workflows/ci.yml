@@ -6,6 +6,7 @@ on:
 
 env:
   LANG: C.UTF-8
+  CARGO_TERM_COLOR: always
 
 jobs:
   rust:
@@ -19,7 +20,37 @@ jobs:
       - run: sudo locale-gen de_DE.UTF-8 fr_FR.UTF-8
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo test --locked
+      - run: cargo check --locked --no-default-features
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libidn2-dev libcrypt-dev
+      - run: cargo check --locked --all-targets
+
+  macos:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: brew install libidn2 libxcrypt pkg-config gettext
+      - run: cargo test --locked
+
+  # Best effort: the port targets Unix APIs, but FreeBSD is not covered by
+  # the golden reference. A failure here is reported without blocking CI.
+  freebsd:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y rust pkgconf
+          run: cargo check --locked --all-targets
 
   golden:
     runs-on: ubuntu-latest
@@ -33,4 +64,4 @@ jobs:
           git clone https://salsa.debian.org/md/whois.git reference
           git -C reference checkout 1024386
           make -C reference CONFIG_FILE="$PWD/reference/whois.conf" HAVE_ICONV=1 whois mkpasswd
-      - run: WHOIS_REF_DIR="$PWD/reference" cargo test --test fidelity
+      - run: WHOIS_REF_DIR="$PWD/reference" cargo test --locked --test fidelity
