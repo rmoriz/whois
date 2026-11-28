@@ -137,3 +137,8 @@ default. Details, the bootstrap query and limitations:
 This project is a port of Debian's `whois`, originally written and maintained
 by **Marco d'Itri**. Many thanks to him for his long-standing work on the
 original client, its data lists and its translations.
+
+> "In 1999 I wrote this Whois client from scratch because the alternatives
+> were obsolete or bloated."
+>
+> — Marco d'Itri
