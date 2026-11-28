@@ -20,6 +20,23 @@ reachable as whois and mkpasswd:
   alias whois=whois-rmoriz
   alias mkpasswd=mkpasswd-rmoriz
 
+For a system-wide override, link the binaries into /usr/local/bin, which
+precedes /usr/bin in the default PATH and is not touched by package
+upgrades:
+
+  ln -s /usr/bin/whois-rmoriz /usr/local/bin/whois
+  ln -s /usr/bin/mkpasswd-rmoriz /usr/local/bin/mkpasswd
+
+Remove those links to get the C client back.
+
+This package deliberately does not use update-alternatives for the
+/usr/bin/whois and /usr/bin/mkpasswd names. update-alternatives can only
+manage a path that every provider hands over, and Debian's whois package
+ships both names as real files. Registering them anyway would either fail
+at unpack time with a file conflict or replace a dpkg-owned file with a
+symlink, break dpkg's file tracking and be undone by the next whois
+update.
+
 The package version contains the date of the bundled data lists
 (0.1.0+dataYYYYMMDD-N), so a data refresh produces an upgrade.
 
