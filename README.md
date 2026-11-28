@@ -4,6 +4,32 @@ A behaviour-compatible Rust reimplementation of the Debian `whois` client and
 `mkpasswd`. The goal is byte-identical output, exit codes and server selection.
 RDAP is included as an additional mode.
 
+## Install
+
+Prebuilt binaries are attached to the rolling
+[latest release](https://github.com/rmoriz/whois/releases/latest) and to every
+`v*` tag:
+
+| Platform | Archive |
+| --- | --- |
+| Linux x86_64 | [`whois-x86_64-unknown-linux-gnu.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-linux-gnu.tar.gz) |
+| Linux aarch64 | [`whois-aarch64-unknown-linux-gnu.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-unknown-linux-gnu.tar.gz) |
+| macOS Intel | [`whois-x86_64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-apple-darwin.tar.gz) |
+| macOS Apple silicon | [`whois-aarch64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-apple-darwin.tar.gz) |
+
+Verify with [`SHA256SUMS`](https://github.com/rmoriz/whois/releases/latest/download/SHA256SUMS).
+
+Homebrew:
+
+```sh
+brew install -y rmoriz/tools/whois-rmoriz
+alias whois=whois-rmoriz
+whois nic.google
+```
+
+The formula installs `whois-rmoriz` and `mkpasswd-rmoriz`, so the commands do
+not shadow `/usr/bin/whois` or the `mkpasswd` shipped with `expect`.
+
 ## Building
 
 Debian/Ubuntu:
