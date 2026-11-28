@@ -131,3 +131,9 @@ default as soon as a server is known; `--whois` forces WHOIS; the IANA bootstrap
 is embedded). Per-TLD defaults live in `data/rdap_defaults` and are empty by
 default. Details, the bootstrap query and limitations:
 [docs/rdap.md](docs/rdap.md), `scripts/rdap-tlds.sh`.
+
+## Acknowledgements
+
+This project is a port of Debian's `whois`, originally written and maintained
+by **Marco d'Itri**. Many thanks to him for his long-standing work on the
+original client, its data lists and its translations.
