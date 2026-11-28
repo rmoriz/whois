@@ -1,0 +1,95 @@
+# AGENTS.md
+
+## Project
+
+This repository is a Rust reimplementation of Debian's `whois` 5.6.6
+(`whois` and `mkpasswd`), plus an optional RDAP mode. The C reference is the
+`reference/` clone (gitignored, pinned to upstream commit `1024386`); it is the
+authority for WHOIS behaviour and the golden tests.
+
+User-facing documentation is English. Keep it that way.
+
+## Build and test
+
+```sh
+cargo build --release
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
+
+Golden tests against the C reference:
+
+```sh
+scripts/build-reference.sh              # local macOS reference
+scripts/build-reference.sh --container  # Debian reference, byte-exact
+WHOIS_REF_DIR=$PWD/reference cargo test --test fidelity
+```
+
+MSRV is Rust 1.85 (Debian trixie). Do not introduce dependencies that need a
+newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
+
+## Layout
+
+- `src/whois/` — CLI, getopt wrapper, server guessing, query formatting,
+  referral and disclaimer state machines, sockets, charset recoding, RDAP.
+- `src/mkpasswd/` — method table, salt construction, CLI.
+- `src/idn.rs` — libidn2 wrapper and the opt-in emoji fallback.
+- `src/crypt.rs` — libxcrypt FFI, `pwhash` fallback.
+- `data/` — source lists and snapshots; `build.rs` generates the Rust tables.
+- `po/` — upstream gettext catalogs, embedded at build time.
+- `tests/fidelity.rs` — byte-exact comparisons with the C reference.
+
+## Behavioural rules
+
+- WHOIS output, exit codes, server selection and error text are byte-exact.
+  Do not "improve" them without an explicit request.
+- Query, server, port, response lines and salts use `&[u8]`/`Vec<u8>`. Do not
+  route user input through `String` or `to_string_lossy()`.
+- `--help` must stay identical to the C client. New options (`--rdap`,
+  `--whois`, `--json`, `--emoji`) are deliberately hidden from it and
+  documented in the README.
+- `--version` is project-specific (`0.1.0`), names the 5.6.6 base and Marco
+  d'Itri. The RIPE client tag is `rmoriz/0.1.0`; keep it comma-free.
+- RDAP is the default when a server is known (`data/rdap_defaults`, then the
+  embedded IANA bootstrap). `--whois`, `-h`, `-p`, `-I`, RIPE flags and
+  `whois.conf` force WHOIS. There is no automatic RDAP-to-WHOIS fallback.
+- RDAP text output is a curated, interpolated view; `--json` prints the raw
+  server body. `% Registry redaction:` lines are metadata from the registry.
+- Emoji conversion is opt-in (`--emoji`): IDNA first, raw Punycode only for
+  labels IDNA rejects. Never punycode compatibility emoji that map to text.
+
+## Data lists and generators
+
+- `data/as_del_list` is generated from IANA ASN snapshots, compressed RIR ASN
+  extracts (`data/sources/asn-*.tsv.gz`) and `data/asn_overrides`.
+  Refresh: `scripts/update-as-list.sh`.
+- `data/ip6_del_list` is generated from the IANA IPv6 snapshot and
+  `data/ipv6_overrides`. Refresh: `scripts/update-ip6-list.sh`.
+- IPv4 generation is still a work in progress; `data/ip_del_list` is currently
+  the upstream list and `data/ip_del_recovered.h` remains a separate layer.
+- Generators support `--check`; CI verifies that committed tables match the
+  generators and snapshots. Do not edit generated tables by hand.
+- Keep the lookup semantics: most-specific prefixes first, first match wins;
+  IPv6 is limited to the first 32 bits for C compatibility.
+
+## Code style
+
+- Rust 2021; Unix-only. No async runtime and no CLI framework.
+- Keep FFI blocks small and documented. `unsafe` only around the C boundary.
+- Tests go in `tests/`; pure helpers get unit tests next to the module.
+- Run the full suite before claiming completion; a green subset is not a green
+  suite.
+- Every new file starts with
+  `// SPDX-License-Identifier: GPL-2.0-or-later` (shell: `#`, Markdown not
+  required).
+
+## Git
+
+- Branch: `main`; remote `origin https://github.com/rmoriz/whois.git`.
+- Commit messages explain why, not just what.
+- Do not add `Co-Authored-By: Claude` or other agent trailers.
+- Keep `Cargo.lock`, `data/sources/*.csv`, `data/sources/*.tsv.gz` and
+  generated tables tracked.
+- `reference/`, `target/`, `tests/tmp/`, `*.mo`, `*.profraw`, `.superpowers/`
+  and `__pycache__/` are ignored.
