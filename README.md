@@ -146,6 +146,7 @@ Emoji are not valid IDNA2008 and the normal client (like the C original) passes
 them through unchanged. Use `--emoji` for a conservative conversion:
 
 ```sh
+whois --emoji 😉.to          # queries xn--n28h.to
 whois --emoji 🍕.ws          # queries xn--vi8h.ws
 whois --emoji Ⓜ️icrosoft.com # queries microsoft.com
 ```
