@@ -22,3 +22,20 @@ fn rejects_three_tokens() {
     std::fs::write(&path, "\\.x$ host extra\n").unwrap();
     assert!(match_query_in(&path, b"a.x").is_err());
 }
+
+#[test]
+fn rule_crossing_the_read_boundary_is_not_split() {
+    let dir = std::env::temp_dir().join("whois-conf-test-boundary");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("whois.conf");
+    // A 500-byte comment plus newline puts the rule at offset 501, so the
+    // server token straddles the 512-byte read boundary.
+    let mut content = vec![b'#'; 500];
+    content.push(b'\n');
+    content.extend_from_slice(b"\\.example\\.net$ whois.example.net\n");
+    std::fs::write(&path, &content).unwrap();
+    assert_eq!(
+        match_query_in(&path, b"host.example.net").unwrap().unwrap(),
+        b"whois.example.net".to_vec()
+    );
+}

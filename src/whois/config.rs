@@ -27,7 +27,9 @@ pub fn match_query_in(path: &Path, query: &[u8]) -> Result<Option<Vec<u8>>, Stri
     let mut pending: Vec<u8> = Vec::new();
     let mut eof = false;
     loop {
-        while pending.is_empty() && !eof {
+        // Refill until a whole fgets-sized chunk (or EOF) is buffered, so a
+        // line crossing a read boundary is not emitted as a bogus fragment.
+        while !eof && pending.len() < 512 {
             let mut chunk = [0u8; 512];
             let read = file
                 .read(&mut chunk)
