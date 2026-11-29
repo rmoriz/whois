@@ -209,6 +209,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [debian, build, musl, freebsd, openbsd, netbsd]
     runs-on: ubuntu-latest
+    env:
+      # This job only downloads artifacts, so there is no checkout and no git
+      # remote. Without GH_REPO, gh cannot resolve the repository and fails
+      # with "failed to run git: fatal: not a git repository".
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@v8
         with:
