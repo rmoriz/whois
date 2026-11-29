@@ -219,6 +219,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
+          # shellcheck disable=SC2094 # find reads the directory; the file name is a filter
           find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
             | sort -z | xargs -0 sha256sum > SHA256SUMS
           cat SHA256SUMS
