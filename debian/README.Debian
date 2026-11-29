@@ -6,6 +6,8 @@ names whois-rmoriz and mkpasswd-rmoriz. Debian's whois package ships the
 original C implementation as whois and mkpasswd; both packages can be
 installed at the same time.
 
+Bash and zsh completions are installed for both command names.
+
 The client keeps the upstream interfaces:
 
  * /etc/whois.conf is read when it exists, exactly like the C client.

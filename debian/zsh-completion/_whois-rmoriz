@@ -1,0 +1,45 @@
+#compdef whois-rmoriz
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+_whois-rmoriz() {
+	local curcontext="$curcontext" state line
+	typeset -A opt_args
+
+	_arguments -s -S \
+		'(-h --host)'{-h,--host}'[connect to server HOST]:host:_hosts' \
+		'(-p --port)'{-p,--port}'[connect to PORT]:port:' \
+		'-I[query whois.iana.org and follow its referral]' \
+		'-H[hide legal disclaimers]' \
+		'--verbose[explain what is being done]' \
+		'--no-recursion[disable recursion from registry to registrar servers]' \
+		'--rdap[query RDAP instead of WHOIS]' \
+		'--whois[force a WHOIS query]' \
+		'--json[print the raw RDAP JSON body]' \
+		'--emoji[convert emoji domains to punycode]' \
+		'--help[display this help and exit]' \
+		'--version[output version information and exit]' \
+		'-l[find the one level less specific match]' \
+		'-L[find all levels less specific matches]' \
+		'-m[find all one level more specific matches]' \
+		'-M[find all levels of more specific matches]' \
+		'-c[find the smallest match containing a mnt-irt attribute]' \
+		'-x[exact match]' \
+		'-b[return brief IP address ranges with abuse contact]' \
+		'-B[turn off object filtering (show email addresses)]' \
+		'-G[turn off grouping of associated objects]' \
+		'-d[return DNS reverse delegation objects too]' \
+		'-i[do an inverse look-up for ATTR]:attribute:' \
+		'-T[only look for objects of TYPE]:type:' \
+		'-K[only primary keys are returned]' \
+		'-r[turn off recursive look-ups for contact information]' \
+		'-R[force to show local copy of the domain object]' \
+		'-a[also search all the mirrored databases]' \
+		'-s[search the database mirrored from SOURCE]:source:' \
+		'-g[find updates from SOURCE]:source:' \
+		'-t[request template for object of type TYPE]:type:' \
+		'-v[request verbose template for object of type TYPE]:type:' \
+		'-q[query specified server info]:info:(version sources types)' \
+		'*:object:_hosts'
+}
+
+_whois-rmoriz "$@"

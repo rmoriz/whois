@@ -1,0 +1,28 @@
+#compdef mkpasswd-rmoriz
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+_mkpasswd-rmoriz-methods() {
+	local -a methods
+	methods=(${(f)"$(LC_ALL=C "$words[1]" --method=help 2>/dev/null)"})
+	methods=(${methods:#Available*})
+	methods=(${methods%%[[:space:]]*})
+	_describe -t methods 'method' methods
+}
+
+_mkpasswd-rmoriz() {
+	local curcontext="$curcontext" state line
+	typeset -A opt_args
+
+	_arguments -s -S \
+		'(-m --method)'{-m,--method}'[select method TYPE]:method:_mkpasswd-rmoriz-methods' \
+		'-5[like --method=md5crypt]' \
+		'(-S --salt)'{-S,--salt}'[use the specified SALT]:salt:' \
+		'(-R --rounds)'{-R,--rounds}'[use the specified NUMBER of rounds]:rounds:' \
+		'(-P --password-fd)'{-P,--password-fd}'[read the password from file descriptor NUM]:fd:' \
+		'-s[like --password-fd=0]' \
+		'(-h --help)'{-h,--help}'[display this help and exit]' \
+		'(-V --version)'{-V,--version}'[output version information and exit]' \
+		'*:password or salt:'
+}
+
+_mkpasswd-rmoriz "$@"
