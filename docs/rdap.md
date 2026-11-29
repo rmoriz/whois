@@ -71,6 +71,11 @@ whois --whois example.de         # force WHOIS (even if RDAP would be the defaul
   entities including addresses, `publicIds`, events, status, nameservers
   (including handle, status and IPs), `secureDNS` with DS/DNSKEY data, `links`,
   IDN variants, `redacted` entries and notices/remarks.
+  When the registry record has no registrant or technical contact and
+  advertises a `rel: related` RDAP link, the client follows that one link and
+  merges the registrar's contact entities and redactions into the registry
+  record. `--no-recursion` disables that follow; `--json` still returns the
+  unmodified registry body.
   `--json` returns the unmodified JSON body instead (for scripts).
   HTTP errors go to stderr with status 1, network/TLS errors with status 2.
 - There is no automatic fallback to WHOIS.

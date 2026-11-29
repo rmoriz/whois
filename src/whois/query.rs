@@ -59,7 +59,9 @@ pub fn run(cli: Cli) -> i32 {
         target::rdap_defaults(),
         target::rdap_bootstrap(),
     ) {
-        Some(Some(base)) => return rdap::run(&base, &query, cli.verbose, cli.raw_json),
+        Some(Some(base)) => {
+            return rdap::run(&base, &query, cli.verbose, cli.raw_json, cli.no_recursion)
+        }
         Some(None) => {
             eprintln!("rdap: no RDAP server known for this query");
             eprintln!("hint: use -h BASE_URL or add the TLD to data/rdap_defaults");

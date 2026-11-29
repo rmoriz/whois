@@ -34,7 +34,7 @@ pub fn lookup_in<'a>(table: &'a [(&'a str, &'a str)], query: &[u8]) -> Option<&'
 }
 
 /// Queries `{base}/domain/{domain}` and writes a WHOIS-like rendering.
-pub fn run(base: &str, domain: &[u8], verbose: bool, raw_json: bool) -> i32 {
+pub fn run(base: &str, domain: &[u8], verbose: bool, raw_json: bool, no_recursion: bool) -> i32 {
     if domain.is_empty() || domain.contains(&b' ') {
         eprintln!("rdap: the query must be a single domain name");
         return 1;
@@ -51,7 +51,21 @@ pub fn run(base: &str, domain: &[u8], verbose: bool, raw_json: bool) -> i32 {
         println!("Query URL: {url}\n");
     }
 
-    match minreq::get(&url)
+    match request(&url) {
+        Ok(response) => {
+            let status = response.status_code;
+            let body = response.into_bytes();
+            emit(status, &body, &url, verbose, raw_json, no_recursion)
+        }
+        Err(error) => {
+            eprintln!("rdap: {error}");
+            2
+        }
+    }
+}
+
+fn request(url: &str) -> Result<minreq::Response, minreq::Error> {
+    minreq::get(url)
         .with_header("Accept", "application/rdap+json")
         .with_header(
             "User-Agent",
@@ -63,13 +77,6 @@ pub fn run(base: &str, domain: &[u8], verbose: bool, raw_json: bool) -> i32 {
         .with_timeout(30)
         .with_max_redirects(5)
         .send()
-    {
-        Ok(response) => emit(response, &url, raw_json),
-        Err(error) => {
-            eprintln!("rdap: {error}");
-            2
-        }
-    }
 }
 
 fn with_scheme(base: &str) -> String {
@@ -81,31 +88,174 @@ fn with_scheme(base: &str) -> String {
     }
 }
 
-fn emit(response: minreq::Response, source: &str, raw_json: bool) -> i32 {
-    let status = response.status_code;
-    let body = response.into_bytes();
+fn emit(
+    status: u16,
+    body: &[u8],
+    source: &str,
+    verbose: bool,
+    raw_json: bool,
+    no_recursion: bool,
+) -> i32 {
     if !(200..300).contains(&status) {
         eprintln!("rdap: HTTP {status}");
-        write_stderr(&body);
+        write_stderr(body);
         return 1;
     }
     if raw_json {
-        write_stdout(&body);
+        write_stdout(body);
         return 0;
     }
-    match serde_json::from_slice::<serde_json::Value>(&body) {
-        Ok(value) => write_stdout(render(&value, source).as_bytes()),
+    let value = match serde_json::from_slice::<serde_json::Value>(body) {
+        Ok(value) => value,
         Err(error) => {
             eprintln!("rdap: cannot interpolate response: {error}");
-            write_stdout(&body);
+            write_stdout(body);
             return 1;
         }
-    }
+    };
+    let (value, contacts) = follow_referral(value, source, verbose, no_recursion);
+    write_stdout(render(&value, source, contacts.as_deref()).as_bytes());
     0
 }
 
+/// Merges registrant/technical contacts from one `rel: related` RDAP record
+/// when the registry record has none. Raw JSON output is never modified.
+fn follow_referral(
+    mut value: serde_json::Value,
+    source: &str,
+    verbose: bool,
+    no_recursion: bool,
+) -> (serde_json::Value, Option<String>) {
+    if no_recursion || !collect_contacts(&value).is_empty() {
+        return (value, None);
+    }
+    let Some(related) = related_url(&value, source) else {
+        return (value, None);
+    };
+    if verbose {
+        println!("Following RDAP referral to {}.", printable(&related));
+    }
+    let next = match request(&related) {
+        Ok(response) if (200..300).contains(&response.status_code) => {
+            match serde_json::from_slice::<serde_json::Value>(&response.into_bytes()) {
+                Ok(next) if next.get("objectClassName").is_some() => Some(next),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let Some(next) = next else {
+        return (value, None);
+    };
+    let contacts = collect_contacts(&next);
+    if contacts.is_empty() {
+        return (value, None);
+    }
+
+    if let Some(entities) = value
+        .get_mut("entities")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        entities.extend(contacts);
+    } else {
+        value["entities"] = serde_json::Value::Array(contacts);
+    }
+    if let Some(redacted) = next
+        .get("redacted")
+        .and_then(serde_json::Value::as_array)
+        .filter(|redacted| !redacted.is_empty())
+    {
+        if let Some(base) = value
+            .get_mut("redacted")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            base.extend(redacted.iter().cloned());
+        } else {
+            value["redacted"] = serde_json::Value::Array(redacted.clone());
+        }
+    }
+    (value, Some(related))
+}
+
+/// Collects entities with a registrant or technical role, including nested
+/// entities. The caller only uses this to decide whether to follow a referral
+/// and to copy contacts into the registry record.
+fn collect_contacts(value: &serde_json::Value) -> Vec<serde_json::Value> {
+    fn is_contact(entity: &serde_json::Value) -> bool {
+        entity
+            .get("roles")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|roles| {
+                roles
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .any(|role| {
+                        role.eq_ignore_ascii_case("registrant")
+                            || role.eq_ignore_ascii_case("technical")
+                    })
+            })
+    }
+
+    fn walk(entity: &serde_json::Value, out: &mut Vec<serde_json::Value>) {
+        if is_contact(entity) {
+            out.push(entity.clone());
+        } else if let Some(children) = entity.get("entities").and_then(serde_json::Value::as_array)
+        {
+            for child in children {
+                walk(child, out);
+            }
+        }
+    }
+
+    let mut contacts = Vec::new();
+    if let Some(entities) = value.get("entities").and_then(serde_json::Value::as_array) {
+        for entity in entities {
+            walk(entity, &mut contacts);
+        }
+    }
+    contacts
+}
+
+fn printable(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect()
+}
+
+fn related_url(value: &serde_json::Value, source: &str) -> Option<String> {
+    let links = value.get("links")?.as_array()?;
+    links.iter().find_map(|link| {
+        if !link
+            .get("rel")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|rel| rel.eq_ignore_ascii_case("related"))
+        {
+            return None;
+        }
+        if !link
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|kind| kind.starts_with("application/rdap+json"))
+        {
+            return None;
+        }
+        let href = link.get("href").and_then(serde_json::Value::as_str)?;
+        if !(href.starts_with("http://") || href.starts_with("https://")) || href == source {
+            return None;
+        }
+        Some(href.to_string())
+    })
+}
+
 /// Renders an RDAP domain object in the familiar `Key: value` WHOIS style.
-pub fn render(value: &serde_json::Value, source: &str) -> String {
+pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -> String {
     use serde_json::Value;
 
     let mut out = String::new();
@@ -113,6 +263,10 @@ pub fn render(value: &serde_json::Value, source: &str) -> String {
         "% This response was interpolated from RDAP JSON, not retrieved from a WHOIS server.\n",
     );
     out.push_str(&format!("% RDAP source: {source}\n"));
+    if let Some(contacts) = contacts {
+        out.push_str("% RDAP contacts: ");
+        push_field_line(&mut out, contacts);
+    }
     if let Some(class) = text(value, "objectClassName") {
         out.push_str("% RDAP object: ");
         push_field_line(&mut out, &class);

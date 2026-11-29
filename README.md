@@ -231,9 +231,12 @@ By default, RDAP responses are rendered as WHOIS-style `Key: value` output,
 prefixed with `%` comments stating that the data was interpolated and naming the
 RDAP source. Common fields are mapped: domain names, registry ID, the `port43`
 WHOIS server, registrar/abuse/registrant entities, events, status, nameservers,
-DNSSEC with DS/DNSKEY data, links, IDN variants, redactions and notices. Use
-`--json` to print the unmodified JSON body instead. HTTP errors go to stderr
-with status 1, network/TLS errors with status 2.
+DNSSEC with DS/DNSKEY data, links, IDN variants, redactions and notices.
+When the registry record has no registrant or technical contact and advertises
+a `rel: related` RDAP link, the client follows that one link and merges the
+registrar's contacts and redactions into the registry record. `--no-recursion`
+disables that follow; `--json` prints the unmodified registry body instead.
+HTTP errors go to stderr with status 1, network/TLS errors with status 2.
 
 `% Registry redaction: …` lines come from the registry's RDAP `redacted`
 metadata (e.g. GDPR/ICANN redaction); the client does not remove fields itself.

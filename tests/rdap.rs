@@ -29,6 +29,248 @@ fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_whois"))
 }
 
+fn rdap_response(body: &[u8]) -> Vec<u8> {
+    [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body.to_vec(),
+    ]
+    .concat()
+}
+
+#[test]
+fn rdap_follows_a_related_registrar_link() {
+    let registrar_body = br#"{
+        "objectClassName": "domain",
+        "ldhName": "example.test",
+        "events": [{"eventAction": "registration", "eventDate": "2099-01-01T00:00:00Z"}],
+        "entities": [
+            {"roles": ["registrant"], "vcardArray": ["vcard", [["fn", {}, "text", "Registrant Person"]]]},
+            {"roles": ["technical"], "vcardArray": ["vcard", [["fn", {}, "text", "Tech Person"]]]}
+        ],
+        "redacted": [{"name": {"type": "Registrant Email"}}]
+    }"#;
+    let (registrar, _registrar_requests) = server(rdap_response(registrar_body));
+
+    let registry_body = format!(
+        r#"{{
+            "objectClassName": "domain",
+            "ldhName": "example.test",
+            "events": [{{"eventAction": "registration", "eventDate": "2000-01-01T00:00:00Z"}}],
+            "entities": [{{
+                "roles": ["registrar"],
+                "vcardArray": ["vcard", [["fn", {{}}, "text", "Example Registrar"]]]
+            }}],
+            "links": [{{
+                "rel": "related",
+                "type": "application/rdap+json",
+                "href": "{registrar}/v1/domain/example.test"
+            }}]
+        }}"#
+    );
+    let (base, _registry_requests) = server(rdap_response(registry_body.as_bytes()));
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Registrant Name: Registrant Person"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Tech Name: Tech Person"), "{stdout}");
+    assert!(
+        stdout.contains("Creation Date: 2000-01-01T00:00:00Z"),
+        "the registry record must be kept:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains("2099-01-01"),
+        "the registrar record must not replace the registry:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("% Registry redaction: Registrant Email"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("% RDAP source: {base}/domain/example.test")),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!(
+            "% RDAP contacts: {registrar}/v1/domain/example.test"
+        )),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn rdap_no_recursion_does_not_follow_referrals() {
+    let related_body = br#"{
+        "objectClassName": "domain",
+        "ldhName": "example.test",
+        "entities": [
+            {"roles": ["registrant"], "vcardArray": ["vcard", [["fn", {}, "text", "Related Registrant"]]]}
+        ]
+    }"#;
+    let (related, related_requests) = server(rdap_response(related_body));
+
+    let registry_body = format!(
+        r#"{{
+            "objectClassName": "domain",
+            "ldhName": "example.test",
+            "entities": [{{
+                "roles": ["registrar"],
+                "vcardArray": ["vcard", [["fn", {{}}, "text", "Example Registrar"]]]
+            }}],
+            "links": [{{
+                "rel": "related",
+                "type": "application/rdap+json",
+                "href": "{related}/v1/domain/example.test"
+            }}]
+        }}"#
+    );
+    let (base, _requests) = server(rdap_response(registry_body.as_bytes()));
+
+    let output = bin()
+        .args(["--rdap", "--no-recursion", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Registrar: Example Registrar"), "{stdout}");
+    assert!(!stdout.contains("Related Registrant"), "{stdout}");
+    assert!(!stdout.contains("% RDAP contacts:"), "{stdout}");
+    assert!(
+        related_requests.try_recv().is_err(),
+        "--no-recursion must not contact the related server"
+    );
+}
+
+#[test]
+fn rdap_keeps_registry_contacts_without_following() {
+    let related_body = br#"{
+        "objectClassName": "domain",
+        "ldhName": "related.test",
+        "entities": [
+            {"roles": ["registrant"], "vcardArray": ["vcard", [["fn", {}, "text", "Related Registrant"]]]}
+        ]
+    }"#;
+    let (related, related_requests) = server(rdap_response(related_body));
+
+    let registry_body = format!(
+        r#"{{
+            "objectClassName": "domain",
+            "ldhName": "example.test",
+            "entities": [{{
+                "roles": ["registrant"],
+                "vcardArray": ["vcard", [["fn", {{}}, "text", "Registry Registrant"]]]
+            }}],
+            "links": [{{
+                "rel": "related",
+                "type": "application/rdap+json",
+                "href": "{related}/v1/domain/example.test"
+            }}]
+        }}"#
+    );
+    let (base, _requests) = server(rdap_response(registry_body.as_bytes()));
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Registrant Name: Registry Registrant"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Related Registrant"), "{stdout}");
+    assert!(
+        related_requests.try_recv().is_err(),
+        "a record with contacts must not fetch the related server"
+    );
+}
+
+#[test]
+fn rdap_json_does_not_follow_referrals() {
+    let related_body = br#"{"objectClassName":"domain","ldhName":"related.test"}"#;
+    let (related, related_requests) = server(rdap_response(related_body));
+    let registry_body = format!(
+        r#"{{
+            "objectClassName": "domain",
+            "ldhName": "example.test",
+            "links": [{{"rel": "related", "type": "application/rdap+json", "href": "{related}/v1/domain/example.test"}}]
+        }}"#
+    );
+    let (base, _requests) = server(rdap_response(registry_body.as_bytes()));
+
+    let output = bin()
+        .args(["--rdap", "--json", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"example.test\""), "{stdout}");
+    assert!(!stdout.contains("\"related.test\""), "{stdout}");
+    assert!(
+        related_requests.try_recv().is_err(),
+        "--json must not contact the related RDAP server"
+    );
+}
+
+#[test]
+fn rdap_referral_failure_falls_back_to_the_registry() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let dead = listener.local_addr().unwrap().port();
+    drop(listener);
+
+    let registry_body = format!(
+        r#"{{
+            "objectClassName": "domain",
+            "ldhName": "example.test",
+            "entities": [{{
+                "roles": ["registrar"],
+                "vcardArray": ["vcard", [["fn", {{}}, "text", "Example Registrar"]]]
+            }}],
+            "links": [{{
+                "rel": "related",
+                "type": "application/rdap+json",
+                "href": "http://127.0.0.1:{dead}/v1/domain/example.test"
+            }}]
+        }}"#
+    );
+    let (base, _requests) = server(rdap_response(registry_body.as_bytes()));
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "example.test"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Registrar: Example Registrar"), "{stdout}");
+}
+
 #[test]
 fn rdap_queries_domain_and_prints_json() {
     let body = br#"{"objectClassName":"domain","ldhName":"example.de"}"#;
