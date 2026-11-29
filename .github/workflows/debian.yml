@@ -33,7 +33,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates build-essential debhelper dpkg-dev cargo rustc \
-            pkg-config libidn2-dev libcrypt-dev lintian zsh
+            pkg-config libidn2-dev libcrypt-dev lintian zsh fish
           test "$(dpkg --print-architecture)" = "${{ inputs.arch }}"
 
       - uses: actions/checkout@v7
@@ -52,6 +52,10 @@ jobs:
           zsh -n /usr/share/zsh/vendor-completions/_whois-rmoriz
           zsh -n /usr/share/zsh/vendor-completions/_mkpasswd-rmoriz
           zsh -f -c 'autoload -Uz compinit; compinit -u; [[ $_comps[whois-rmoriz] == _whois-rmoriz && $_comps[mkpasswd-rmoriz] == _mkpasswd-rmoriz ]]'
+          fish -n /usr/share/fish/vendor_completions.d/whois-rmoriz.fish
+          fish -n /usr/share/fish/vendor_completions.d/mkpasswd-rmoriz.fish
+          fish -c 'complete -C "whois-rmoriz --rd" | string match -q -- "--rdap*"'
+          test -n "$(fish -c 'complete -C "mkpasswd-rmoriz -m "')"
 
       - name: Stage package
         if: inputs.upload

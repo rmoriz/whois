@@ -2,3 +2,5 @@ debian/bash-completion/whois-rmoriz usr/share/bash-completion/completions/
 debian/bash-completion/mkpasswd-rmoriz usr/share/bash-completion/completions/
 debian/zsh-completion/_whois-rmoriz usr/share/zsh/vendor-completions/
 debian/zsh-completion/_mkpasswd-rmoriz usr/share/zsh/vendor-completions/
+debian/fish-completion/whois-rmoriz.fish usr/share/fish/vendor_completions.d/
+debian/fish-completion/mkpasswd-rmoriz.fish usr/share/fish/vendor_completions.d/

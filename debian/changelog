@@ -1,3 +1,9 @@
+whois-rmoriz (0.1.0+data20261128-4) unstable; urgency=medium
+
+  * Add fish completions for whois-rmoriz and mkpasswd-rmoriz.
+
+ -- Roland Moriz <roland@moriz.de>  Sun, 29 Nov 2026 01:23:15 +0100
+
 whois-rmoriz (0.1.0+data20261128-3) unstable; urgency=medium
 
   * Add zsh completions for whois-rmoriz and mkpasswd-rmoriz.
