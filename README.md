@@ -14,8 +14,8 @@ Prebuilt binaries are attached to the rolling
 | --- | --- |
 | Linux x86_64 | [`whois-x86_64-unknown-linux-gnu.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-linux-gnu.tar.gz) |
 | Linux aarch64 | [`whois-aarch64-unknown-linux-gnu.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-unknown-linux-gnu.tar.gz) |
-| Linux x86_64 (Alpine/musl) | [`whois-x86_64-unknown-linux-musl.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-linux-musl.tar.gz) |
-| Linux aarch64 (Alpine/musl) | [`whois-aarch64-unknown-linux-musl.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-unknown-linux-musl.tar.gz) |
+| Alpine x86_64 | [`whois-rmoriz_x86_64.apk`](https://github.com/rmoriz/whois/releases/latest/download/whois-rmoriz_x86_64.apk) |
+| Alpine aarch64 | [`whois-rmoriz_aarch64.apk`](https://github.com/rmoriz/whois/releases/latest/download/whois-rmoriz_aarch64.apk) |
 | macOS Intel | [`whois-x86_64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-apple-darwin.tar.gz) |
 | macOS Apple silicon | [`whois-aarch64-apple-darwin.tar.gz`](https://github.com/rmoriz/whois/releases/latest/download/whois-aarch64-apple-darwin.tar.gz) |
 | Debian/Ubuntu amd64 | [`whois-rmoriz_amd64.deb`](https://github.com/rmoriz/whois/releases/latest/download/whois-rmoriz_amd64.deb) |
@@ -82,14 +82,21 @@ cargo build --release
 Alpine Linux (musl):
 
 ```sh
-apk add rust cargo pkgconf libidn2-dev build-base cmake perl openssl-dev
-cargo build --release
-apk add libidn2 libgcc openssl   # runtime dependencies
+apk add whois-rmoriz
 ```
 
-The release tarballs for musl are built with `scripts/build-alpine.sh` inside
-Alpine and link libc, libidn2, libunistring and OpenSSL statically, so they run
-without extra packages.
+Or build the package from a checkout:
+
+```sh
+apk add alpine-sdk cargo rust pkgconf libidn2-dev openssl-dev gettext
+cd alpine && abuild -r
+```
+
+Alpine is the only musl target, so it gets a package instead of a
+self-contained tarball: the binary links the distribution's `openssl` and
+`libidn2`, and `scripts/build-alpine-apk.sh` builds it inside
+`alpine:3.22` for the releases. Packages are signed with a throwaway key, so
+install a downloaded one with `apk add --allow-untrusted`.
 
 OpenBSD and NetBSD:
 
@@ -191,8 +198,9 @@ whois nic.google
 `~/.local/bin` must be on `PATH`; `/etc/whois.conf` and `~/.whois.conf` work as
 on Linux. WSL interop runs the binary, but there is no native `.exe` build.
 
-Release binaries are built for Linux x86_64/aarch64 (glibc and static musl),
-macOS x86_64/aarch64 and FreeBSD/OpenBSD/NetBSD amd64 on tags matching `v*`.
+Release binaries are built for Linux x86_64/aarch64 (glibc), macOS
+x86_64/aarch64 and FreeBSD/OpenBSD/NetBSD amd64 on tags matching `v*`, plus
+Alpine `.apk` packages for x86_64/aarch64.
 Every push to `main` that touches source, build files, data or translations
 also refreshes a rolling `latest` release. Assets use
 stable target names (`whois-<target>.tar.gz`), so
@@ -205,9 +213,9 @@ statically, so only the system `libiconv` and `libSystem` remain
 (`WHOIS_STATIC_SYSTEM_LIBS=1` enables this when building locally). The glibc
 Linux tarballs link `libidn2`, `libcrypt` and `libssl` dynamically, like
 Debian's own package; HTTPS for RDAP uses the platform TLS stack through
-`native-tls` (OpenSSL on Linux and the BSDs, Secure Transport on macOS). The musl tarballs are fully static and run on Alpine without extra
-packages; without libxcrypt, `mkpasswd` uses the pure-Rust fallbacks described
-above.
+`native-tls` (OpenSSL on Linux and the BSDs, Secure Transport on macOS). The
+Alpine packages depend on `openssl`, `libidn2` and `libgcc`; without libxcrypt,
+`mkpasswd` uses the pure-Rust fallbacks described above.
 The BSD tarballs are native VM builds for amd64 and need `libidn2` at runtime
 (`pkg install libidn2` / `pkg_add libidn2`); OpenBSD also needs `libiconv`
 (`pkg_add libiconv`), because its libc has no `iconv(3)`.

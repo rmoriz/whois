@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Maintainer: Roland Moriz <roland@moriz.de>
+#
+# Alpine package for the Rust port. Unlike the glibc tarballs this links
+# against Alpine's own libraries, so the binary stays small and OpenSSL
+# updates come from the distribution instead of a vendored copy.
+#
+# Build from the repository root:
+#   cd alpine && abuild -r
+pkgname=whois-rmoriz
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Behaviour-compatible WHOIS client and mkpasswd (Rust port of Debian's whois)"
+url="https://github.com/rmoriz/whois"
+arch="all"
+license="GPL-2.0-or-later"
+depends="openssl libidn2 libgcc"
+makedepends="cargo rust pkgconf libidn2-dev openssl-dev gettext"
+subpackages="$pkgname-doc"
+# The sources are the checkout that carries this APKBUILD (alpine/APKBUILD),
+# not a tarball: the rolling release rebuilds every commit.
+source=""
+
+builddir="$startdir/.."
+
+build() {
+	cd "$builddir"
+	cargo build --release --locked
+}
+
+package() {
+	cd "$builddir"
+	install -Dm755 target/release/whois "$pkgdir/usr/bin/whois-rmoriz"
+	install -Dm755 target/release/mkpasswd "$pkgdir/usr/bin/mkpasswd-rmoriz"
+
+	install -Dm644 man/whois.1 "$pkgdir/usr/share/man/man1/whois-rmoriz.1"
+	install -Dm644 man/mkpasswd.1 "$pkgdir/usr/share/man/man1/mkpasswd-rmoriz.1"
+	install -Dm644 man/whois.conf.5 "$pkgdir/usr/share/man/man5/whois-rmoriz.conf.5"
+
+	install -Dm644 completions/whois.bash \
+		"$pkgdir/usr/share/bash-completion/completions/whois-rmoriz"
+	install -Dm644 completions/mkpasswd.bash \
+		"$pkgdir/usr/share/bash-completion/completions/mkpasswd-rmoriz"
+
+	install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}
+
+sha512sums=""
