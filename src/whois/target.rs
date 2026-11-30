@@ -52,16 +52,38 @@ pub fn tld_serv() -> &'static [(&'static str, ServerTarget)] {
     tables::TLD_SERV
 }
 
-pub fn ipv4_assign() -> &'static [(u32, u32, ServerTarget)] {
-    tables::IPV4_ASSIGN
+/// Mask matching a prefix length, as stored in the packed address tables.
+///
+/// The generated tables keep a prefix length instead of a mask, which costs one
+/// byte per entry rather than four.
+pub const fn prefix_mask(prefix: u8) -> u32 {
+    match prefix {
+        0 => 0,
+        _ => !0u32 << (32 - prefix as u32),
+    }
 }
 
-pub fn ipv6_assign() -> &'static [(u32, u8, ServerTarget)] {
-    tables::IPV6_ASSIGN
+#[inline]
+fn server_target(id: u8) -> ServerTarget {
+    tables::SERVER_TARGETS[id as usize]
 }
 
-pub fn asn_assign() -> &'static [(u32, u32, ServerTarget)] {
-    tables::ASN_ASSIGN
+/// `(network, prefix length, target)` in upstream order: most specific prefix
+/// first, so the first match wins.
+pub fn ipv4_assign() -> impl Iterator<Item = (u32, u8, ServerTarget)> + 'static {
+    let (nets, masks, servers) = (tables::IPV4_NET, tables::IPV4_MASK, tables::IPV4_SERVER);
+    (0..nets.len()).map(move |index| (nets[index], masks[index], server_target(servers[index])))
+}
+
+pub fn ipv6_assign() -> impl Iterator<Item = (u32, u8, ServerTarget)> + 'static {
+    let (nets, masks, servers) = (tables::IPV6_NET, tables::IPV6_MASK, tables::IPV6_SERVER);
+    (0..nets.len()).map(move |index| (nets[index], masks[index], server_target(servers[index])))
+}
+
+/// `(first, last, target)` AS number ranges, sorted by upper bound.
+pub fn asn_assign() -> impl Iterator<Item = (u32, u32, ServerTarget)> + 'static {
+    let (first, last, servers) = (tables::ASN_FIRST, tables::ASN_LAST, tables::ASN_SERVER);
+    (0..first.len()).map(move |index| (first[index], last[index], server_target(servers[index])))
 }
 
 pub fn new_gtlds() -> &'static [&'static str] {

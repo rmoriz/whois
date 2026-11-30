@@ -51,8 +51,8 @@ fn integer_prefix(mut s: &[u8], base: u32) -> u64 {
 
 pub fn whereas(asn: u32) -> ServerTarget {
     for (first, last, target) in target::asn_assign() {
-        if asn as u64 >= *first as u64 && asn as u64 <= *last as u64 {
-            return *target;
+        if asn >= first && asn <= last {
+            return target;
         }
     }
     ServerTarget::UnknownAllocation
@@ -81,13 +81,9 @@ pub fn guess_server(s: &[u8]) -> ServerTarget {
             .wrapping_add(integer_prefix(&s[colon + 1..], 16) as u32);
 
         for (net, masklen, target) in target::ipv6_assign() {
-            let mask = if *masklen == 0 {
-                0
-            } else {
-                !0u32 << (32 - u32::from(*masklen))
-            };
-            if network & mask == *net {
-                return *target;
+            let mask = target::prefix_mask(masklen);
+            if network & mask == net {
+                return target;
             }
         }
         return ServerTarget::UnknownAllocation;
@@ -123,9 +119,9 @@ pub fn guess_server(s: &[u8]) -> ServerTarget {
 
     let address = ipmath::myinet_aton(s);
     if address != 0 {
-        for (net, mask, target) in target::ipv4_assign() {
-            if address & mask == *net {
-                return *target;
+        for (net, prefix, target) in target::ipv4_assign() {
+            if address & target::prefix_mask(prefix) == net {
+                return target;
             }
         }
         return ServerTarget::UnknownObject;

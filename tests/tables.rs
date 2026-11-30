@@ -19,12 +19,20 @@ fn tld_order_and_specials() {
 #[test]
 fn ipv4_and_asn_entries() {
     let zero = ipv4_assign()
-        .iter()
-        .find(|(n, m, _)| *n == 0 && *m == 0xFF00_0000)
+        .find(|(n, prefix, _)| *n == 0 && prefix_mask(*prefix) == 0xFF00_0000)
         .unwrap();
     assert!(matches!(zero.2, ServerTarget::UnknownObject));
-    assert!(ipv4_assign().first().unwrap().0 > 0); // recovered networks come first
-    assert!(asn_assign().windows(2).all(|w| w[0].1 <= w[1].1));
+    assert!(ipv4_assign().next().unwrap().0 > 0); // recovered networks come first
+    let asn: Vec<_> = asn_assign().collect();
+    assert!(asn.windows(2).all(|w| w[0].1 <= w[1].1));
+}
+
+#[test]
+fn prefix_masks_match_the_data_lists() {
+    assert_eq!(prefix_mask(0), 0);
+    assert_eq!(prefix_mask(8), 0xFF00_0000);
+    assert_eq!(prefix_mask(24), 0xFFFF_FF00);
+    assert_eq!(prefix_mask(32), 0xFFFF_FFFF);
 }
 
 #[test]
@@ -48,6 +56,18 @@ fn data_lines(name: &str) -> Option<Vec<String>> {
     )
 }
 
+fn target_matches(target: ServerTarget, token: &str) -> bool {
+    match target {
+        ServerTarget::UnknownObject => token == "UNKNOWN",
+        ServerTarget::UnknownAllocation => token == "UNALLOCATED",
+        ServerTarget::SixToFour => token == "6to4",
+        ServerTarget::Teredo => token == "teredo",
+        ServerTarget::Host(host) if token.contains('.') => host == token,
+        ServerTarget::Host(host) => host == format!("whois.{token}.net"),
+        _ => false,
+    }
+}
+
 #[test]
 fn generated_tables_match_data_lists() {
     let domains: Vec<String> = data_lines("tld_serv_list")
@@ -66,50 +86,69 @@ fn generated_tables_match_data_lists() {
         assert_eq!(expected, actual);
     }
 
-    let ipv4_lines = data_lines("ip_del_list").unwrap();
+    // The client stops at the first match, so a packed table must keep the
+    // upstream order exactly; reordering would silently reroute queries.
     let recovered: Vec<String> = data_lines("ip_del_recovered.h")
         .unwrap()
         .into_iter()
         .filter(|line| line.contains('{'))
         .collect();
-    let expected_ipv4 = recovered.len() + ipv4_lines.len();
-    assert_eq!(expected_ipv4, ipv4_assign().len());
-    for line in &ipv4_lines {
-        let (network, _) = line.split_once(char::is_whitespace).unwrap();
-        let (address, prefix) = network.split_once('/').unwrap();
+    let ipv4_lines = data_lines("ip_del_list").unwrap();
+    let ipv4: Vec<_> = ipv4_assign().collect();
+    assert_eq!(recovered.len() + ipv4_lines.len(), ipv4.len());
+    for (line, (net, prefix, target)) in recovered.iter().zip(&ipv4) {
+        let inside = &line[line.find('{').unwrap() + 1..line.find('}').unwrap()];
+        let fields: Vec<&str> = inside.split(',').map(str::trim).collect();
+        let expected_net = fields[0].trim_end_matches("UL").parse::<u32>().unwrap();
+        let mask = fields[1].trim_end_matches("UL").parse::<u32>().unwrap();
+        assert_eq!(*net, expected_net);
+        assert_eq!(prefix_mask(*prefix), mask);
+        assert!(target_matches(*target, fields[2].trim_matches('"')));
+    }
+    for (line, (net, prefix, target)) in ipv4_lines.iter().zip(&ipv4[recovered.len()..]) {
+        let (network, server) = line.split_once(char::is_whitespace).unwrap();
+        let (address, expected_prefix) = network.split_once('/').unwrap();
         let octets: Vec<u32> = address.split('.').map(|p| p.parse().unwrap()).collect();
-        let net = (octets[0] << 24) + (octets[1] << 16) + (octets[2] << 8) + octets[3];
-        let prefix: u32 = prefix.parse().unwrap();
-        let mask = if prefix == 0 {
-            0
-        } else {
-            !(0xffff_ffffu32 >> prefix)
-        };
-        assert!(ipv4_assign()
-            .iter()
-            .any(|(n, m, _)| *n == net && *m == mask));
+        let expected_net = (octets[0] << 24) + (octets[1] << 16) + (octets[2] << 8) + octets[3];
+        assert_eq!(*net, expected_net);
+        assert_eq!(
+            usize::from(*prefix),
+            expected_prefix.parse::<usize>().unwrap()
+        );
+        assert!(target_matches(*target, server.trim()));
     }
 
     let ipv6_lines = data_lines("ip6_del_list").unwrap();
-    assert_eq!(ipv6_lines.len(), ipv6_assign().len());
+    let ipv6: Vec<_> = ipv6_assign().collect();
+    assert_eq!(ipv6_lines.len(), ipv6.len());
+    for (line, (net, prefix, target)) in ipv6_lines.iter().zip(&ipv6) {
+        let (network, server) = line.split_once(char::is_whitespace).unwrap();
+        let (address, expected_prefix) = network.split_once("::/").unwrap();
+        let (high, low) = address.split_once(':').unwrap();
+        let expected_net =
+            (u32::from_str_radix(high, 16).unwrap() << 16) + u32::from_str_radix(low, 16).unwrap();
+        assert_eq!(*net, expected_net);
+        assert_eq!(
+            usize::from(*prefix),
+            expected_prefix.parse::<usize>().unwrap()
+        );
+        assert!(target_matches(*target, server.trim()));
+    }
 
     let asn_lines = data_lines("as_del_list").unwrap();
-    assert_eq!(asn_lines.len(), asn_assign().len());
-    for line in &asn_lines {
+    let asn: Vec<_> = asn_assign().collect();
+    assert_eq!(asn_lines.len(), asn.len());
+    let number = |token: &str| -> u32 {
+        match token.split_once('.') {
+            Some((high, low)) => (high.parse::<u32>().unwrap() << 16) + low.parse::<u32>().unwrap(),
+            None => token.parse().unwrap(),
+        }
+    };
+    for (line, (first, last, target)) in asn_lines.iter().zip(&asn) {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        let number = |token: &str| -> u32 {
-            match token.split_once('.') {
-                Some((high, low)) => {
-                    (high.parse::<u32>().unwrap() << 16) + low.parse::<u32>().unwrap()
-                }
-                None => token.parse().unwrap(),
-            }
-        };
-        let first = number(fields[0]);
-        let last = number(fields[1]);
-        assert!(asn_assign()
-            .iter()
-            .any(|(f, l, _)| *f == first && *l == last));
+        assert_eq!(*first, number(fields[0]));
+        assert_eq!(*last, number(fields[1]));
+        assert!(target_matches(*target, fields[2]));
     }
 
     assert_eq!(
