@@ -1,3 +1,13 @@
+whois-rmoriz (0.2.0-1) unstable; urgency=medium
+
+  * Pack the generated address tables into byte-indexed arrays: the binary
+    shrinks by about 1 MB (30%).
+  * Survive an unreachable registry in the weekly data refresh by falling
+    back to RIPE's mirror of the delegated statistics.
+  * Refresh the IANA and RIR snapshots to 2026-11-30.
+
+ -- Roland Moriz <roland@moriz.de>  Mon, 30 Nov 2026 16:25:29 +0100
+
 whois-rmoriz (0.1.0+data20261128-4) unstable; urgency=medium
 
   * Add fish completions for whois-rmoriz and mkpasswd-rmoriz.

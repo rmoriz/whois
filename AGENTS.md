@@ -49,8 +49,8 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 - `--help` must stay identical to the C client. New options (`--rdap`,
   `--whois`, `--json`, `--emoji`) are deliberately hidden from it and
   documented in the README.
-- `--version` is project-specific (`0.1.0`), names the 5.6.6 base and Marco
-  d'Itri. The RIPE client tag is `rmoriz/0.1.0`; keep it comma-free.
+- `--version` is project-specific (`0.2.0`), names the 5.6.6 base and Marco
+  d'Itri. The RIPE client tag is `rmoriz/0.2.0`; keep it comma-free.
 - RDAP is the default when a server is known (`data/rdap_defaults`, then the
   embedded IANA bootstrap). `--whois`, `-h`, `-p`, `-I`, RIPE flags and
   `whois.conf` force WHOIS. There is no automatic RDAP-to-WHOIS fallback.
@@ -74,7 +74,7 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 - Generators support `--check`; CI verifies that committed tables match the
   generators and snapshots. Do not edit generated tables by hand.
 - A weekly workflow refreshes the lists and commits data only. The project
-  version stays `0.1.0`; data updates must not touch `Cargo.toml`.
+  version stays `0.2.0`; data updates must not touch `Cargo.toml`.
 - Keep the lookup semantics: most-specific prefixes first, first match wins;
   IPv6 is limited to the first 32 bits for C compatibility.
 

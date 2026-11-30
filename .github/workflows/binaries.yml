@@ -283,7 +283,7 @@ jobs:
           tag="latest"
           short="$(git rev-parse --short "$GITHUB_SHA")"
           title="Latest build (${short})"
-          notes="Rolling build of \`main\` at ${GITHUB_SHA}. Rebuilt on every push touching source, build files, data or translations; this tag and release move with it. The project version stays 0.1.0. For fixed versions use a \`v*\` tag."
+          notes="Rolling build of \`main\` at ${GITHUB_SHA}. Rebuilt on every push touching source, build files, data or translations; this tag and release move with it. The project version changes only on a release tag. For fixed versions use a \`v*\` tag."
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
