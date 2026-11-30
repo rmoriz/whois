@@ -42,12 +42,14 @@ do
   set -- $entry
   set +f
   name=$1
-  shift
+  url=$2
+  shift 2
   # RIPE mirrors the other RIRs' files byte for byte, so a blocked upstream
-  # still yields an identical snapshot.
-  fetch "$tmpdir/$name.csv" "$@"
+  # still yields an identical snapshot. The header keeps the canonical registry
+  # URL either way, otherwise every fallback would churn all snapshots.
+  fetch "$tmpdir/$name.csv" "$url" "$@"
   {
-    printf '# extracted from %s\n' "$fetched_url"
+    printf '# extracted from %s\n' "$url"
     awk -F'|' \
       '$3=="ipv4" && ($7=="allocated" || $7=="assigned" || $7=="reserved") {
         print $4 "\t" $5 "\t" $7

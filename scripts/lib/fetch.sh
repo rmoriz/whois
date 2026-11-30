@@ -10,9 +10,9 @@
 
 # fetch <destination> <url> [mirror-url ...]
 #
-# Writes the first successful response to <destination> and records the URL
-# that answered in $fetched_url, so callers can keep the snapshot header
-# honest. Logs every attempt to stderr; a total failure names all URLs.
+# Writes the first successful response to <destination>. Logs every attempt to
+# stderr; a total failure names all URLs. Callers keep the canonical upstream
+# URL in the snapshot header, because the mirrors serve identical bytes.
 fetch() {
   fetch_dest=$1
   shift
@@ -21,8 +21,6 @@ fetch() {
     if curl -fsSL --retry 4 --retry-delay 3 --retry-all-errors \
       --connect-timeout 15 --max-time 600 --proto '=https' \
       "$fetch_url" -o "$fetch_dest"; then
-      # shellcheck disable=SC2034  # consumed by the calling script
-      fetched_url=$fetch_url
       return 0
     fi
     printf 'fetching %s failed, trying the next source\n' "$fetch_url" >&2
