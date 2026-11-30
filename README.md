@@ -60,7 +60,8 @@ older toolchain.
 Debian/Ubuntu:
 
 ```sh
-apt install build-essential cargo pkg-config libidn2-dev libcrypt-dev gettext
+apt install build-essential cargo pkg-config libidn2-dev libcrypt-dev \
+  libssl-dev gettext
 cargo build --release
 ```
 
@@ -81,14 +82,14 @@ cargo build --release
 Alpine Linux (musl):
 
 ```sh
-apk add rust cargo pkgconf libidn2-dev build-base cmake perl
+apk add rust cargo pkgconf libidn2-dev build-base cmake perl openssl-dev
 cargo build --release
-apk add libidn2 libgcc   # runtime dependencies
+apk add libidn2 libgcc openssl   # runtime dependencies
 ```
 
 The release tarballs for musl are built with `scripts/build-alpine.sh` inside
-Alpine and link libc, libidn2 and libunistring statically, so they run without
-extra packages.
+Alpine and link libc, libidn2, libunistring and OpenSSL statically, so they run
+without extra packages.
 
 OpenBSD and NetBSD:
 
@@ -178,7 +179,7 @@ wsl --install -d Ubuntu
 ```
 
 ```sh
-sudo apt install -y libidn2-0 libcrypt1
+sudo apt install -y libidn2-0 libcrypt1 libssl3
 curl -fsSLO https://github.com/rmoriz/whois/releases/latest/download/whois-x86_64-unknown-linux-gnu.tar.gz
 tar xzf whois-x86_64-unknown-linux-gnu.tar.gz
 mkdir -p ~/.local/bin
@@ -202,8 +203,9 @@ Dependabot keeps Cargo and GitHub Actions dependencies current.
 The macOS tarballs are self-contained: libidn2 and libunistring are linked
 statically, so only the system `libiconv` and `libSystem` remain
 (`WHOIS_STATIC_SYSTEM_LIBS=1` enables this when building locally). The glibc
-Linux tarballs link `libidn2` and `libcrypt` dynamically, like Debian's own
-package. The musl tarballs are fully static and run on Alpine without extra
+Linux tarballs link `libidn2`, `libcrypt` and `libssl` dynamically, like
+Debian's own package; HTTPS for RDAP uses the platform TLS stack through
+`native-tls` (OpenSSL on Linux and the BSDs, Secure Transport on macOS). The musl tarballs are fully static and run on Alpine without extra
 packages; without libxcrypt, `mkpasswd` uses the pure-Rust fallbacks described
 above.
 The BSD tarballs are native VM builds for amd64 and need `libidn2` at runtime

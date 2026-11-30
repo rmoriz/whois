@@ -14,16 +14,23 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 export CARGO_TARGET_DIR
 
 apk add --no-cache rust cargo pkgconf build-base cmake perl \
-  libidn2-dev libidn2-static libunistring-static >/dev/null
+  libidn2-dev libidn2-static libunistring-static \
+  openssl-dev openssl-libs-static >/dev/null
 
+# The host triple has to be passed explicitly: crt-static in RUSTFLAGS would
+# otherwise apply to build scripts and proc macros (openssl-macros), which musl
+# refuses to build.
+target=$(rustc -vV | sed -n 's/^host: //p')
 RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static" \
 WHOIS_STATIC_SYSTEM_LIBS=1 \
-  cargo build --release --locked --manifest-path "$root/Cargo.toml"
+OPENSSL_STATIC=1 \
+  cargo build --release --locked --target "$target" \
+  --manifest-path "$root/Cargo.toml"
 
-bin="$CARGO_TARGET_DIR/release"
-# A missing archive would fall back to a dynamic libidn2, which defeats the
+bin="$CARGO_TARGET_DIR/$target/release"
+# A missing archive would fall back to a dynamic library, which defeats the
 # point of this build.
-if ldd "$bin/whois" 2>&1 | grep -q 'libidn2\|libunistring\|libgcc'; then
+if ldd "$bin/whois" 2>&1 | grep -q 'libidn2\|libunistring\|libgcc\|libssl\|libcrypto'; then
   echo "build-alpine.sh: $bin/whois is not statically linked" >&2
   exit 1
 fi

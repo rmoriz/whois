@@ -33,7 +33,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates build-essential debhelper dpkg-dev cargo rustc \
-            pkg-config libidn2-dev libcrypt-dev lintian zsh fish
+            pkg-config libidn2-dev libcrypt-dev libssl-dev lintian zsh fish
           test "$(dpkg --print-architecture)" = "${{ inputs.arch }}"
 
       - uses: actions/checkout@v7
