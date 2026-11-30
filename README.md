@@ -250,7 +250,14 @@ When the registry record has no registrant or technical contact and advertises
 a `rel: related` RDAP link, the client follows that one link and merges the
 registrar's contacts and redactions into the registry record. `--no-recursion`
 disables that follow; `--json` prints the unmodified registry body instead.
-HTTP errors go to stderr with status 1, network/TLS errors with status 2.
+
+A negative answer gets the same curated treatment: the client prints the
+registry's `title` and `description` as `%` lines and leaves the notice
+boilerplate and the raw error object out. A 404 is a successful query, like
+the WHOIS "No match" reply, and exits 0; any other HTTP status exits 1 and
+still shows the registry's wording. Without a usable JSON body the view falls
+back to `% HTTP <status>` and points at `--json`, which prints the raw body.
+Network and TLS errors go to stderr with status 2.
 
 `% Registry redaction: …` lines come from the registry's RDAP `redacted`
 metadata (e.g. GDPR/ICANN redaction); the client does not remove fields itself.

@@ -41,27 +41,66 @@ pub fn run(base: &str, domain: &[u8], verbose: bool, raw_json: bool, no_recursio
     }
 
     let base = with_scheme(base);
-    let url = format!(
-        "{}/domain/{}",
-        base.trim_end_matches('/'),
-        percent_encode(domain)
-    );
+    let url = object_url(&base, "domain", domain);
     if verbose {
         println!("Using RDAP server {base}.");
         println!("Query URL: {url}\n");
     }
 
-    match request(&url) {
-        Ok(response) => {
-            let status = response.status_code;
-            let body = response.into_bytes();
-            emit(status, &body, &url, verbose, raw_json, no_recursion)
+    match fetch(&base, domain) {
+        Ok(fetched) => {
+            if verbose && fetched.retried {
+                println!("Query URL: {}\n", fetched.url);
+            }
+            let status = fetched.response.status_code;
+            let body = fetched.response.into_bytes();
+            emit(status, &body, &fetched.url, verbose, raw_json, no_recursion)
         }
         Err(error) => {
             eprintln!("rdap: {error}");
             2
         }
     }
+}
+
+struct Fetched {
+    url: String,
+    response: minreq::Response,
+    retried: bool,
+}
+
+/// Fetches a domain record and, when the registry has no such domain, retries
+/// the same name as a nameserver object. WHOIS servers decide the object class
+/// themselves, so names like `ns1.example.com` resolve to a host record; RDAP
+/// needs the `/nameserver/` interface instead.
+fn fetch(base: &str, query: &[u8]) -> Result<Fetched, minreq::Error> {
+    let domain_url = object_url(base, "domain", query);
+    let response = request(&domain_url)?;
+    if response.status_code == 404 {
+        let nameserver_url = object_url(base, "nameserver", query);
+        if let Ok(nameserver) = request(&nameserver_url) {
+            if (200..300).contains(&nameserver.status_code) {
+                return Ok(Fetched {
+                    url: nameserver_url,
+                    response: nameserver,
+                    retried: true,
+                });
+            }
+        }
+    }
+    Ok(Fetched {
+        url: domain_url,
+        response,
+        retried: false,
+    })
+}
+
+fn object_url(base: &str, class: &str, query: &[u8]) -> String {
+    format!(
+        "{}/{class}/{}",
+        base.trim_end_matches('/'),
+        percent_encode(query)
+    )
 }
 
 fn request(url: &str) -> Result<minreq::Response, minreq::Error> {
@@ -97,9 +136,7 @@ fn emit(
     no_recursion: bool,
 ) -> i32 {
     if !(200..300).contains(&status) {
-        eprintln!("rdap: HTTP {status}");
-        write_stderr(body);
-        return 1;
+        return emit_error(status, body, source, raw_json);
     }
     if raw_json {
         write_stdout(body);
@@ -116,6 +153,62 @@ fn emit(
     let (value, contacts) = follow_referral(value, source, verbose, no_recursion);
     write_stdout(render(&value, source, contacts.as_deref()).as_bytes());
     0
+}
+
+/// Renders the response of a query that did not return an object.
+///
+/// "No such object" is a successful query: the WHOIS half prints the
+/// registry's "No match" and exits 0, so a 404 must not turn into a failure
+/// here either. Every other status is an error.
+fn emit_error(status: u16, body: &[u8], source: &str, raw_json: bool) -> i32 {
+    if raw_json {
+        write_stdout(body);
+    } else {
+        write_stdout(error_view(status, body, source).as_bytes());
+    }
+    if status == 404 {
+        0
+    } else {
+        1
+    }
+}
+
+/// The registry's own wording, `%`-prefixed like the successful view. The
+/// notice boilerplate is left out: on an error it only buries the message.
+fn error_view(status: u16, body: &[u8], source: &str) -> String {
+    use serde_json::Value;
+
+    let mut out = String::new();
+    out.push_str("% RDAP source: ");
+    push_field_line(&mut out, source);
+
+    let value = serde_json::from_slice::<Value>(body).ok();
+    let title = value.as_ref().and_then(|value| text(value, "title"));
+    let status_line = match title {
+        Some(title) => format!("HTTP {status} {title}"),
+        None => format!("HTTP {status}"),
+    };
+    comment(&mut out, &status_line);
+
+    let mut described = false;
+    if let Some(descriptions) = value
+        .as_ref()
+        .and_then(|value| value.get("description"))
+        .and_then(Value::as_array)
+    {
+        for line in descriptions
+            .iter()
+            .filter_map(Value::as_str)
+            .flat_map(str::lines)
+        {
+            comment(&mut out, line);
+            described = true;
+        }
+    }
+    if !described {
+        comment(&mut out, "Run with --json to see the raw response.");
+    }
+    out
 }
 
 /// Merges registrant/technical contacts from one `rel: related` RDAP record
@@ -306,6 +399,12 @@ pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -
     }
     out.push('\n');
 
+    if text(value, "objectClassName").as_deref() == Some("nameserver") {
+        render_nameserver(&mut out, value);
+        render_footer(&mut out, value);
+        return out;
+    }
+
     let ldh_name = text(value, "ldhName");
     let unicode_name = text(value, "unicodeName");
     field(&mut out, "Domain Name", ldh_name.clone());
@@ -479,30 +578,98 @@ pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -
         }
     }
 
+    render_footer(&mut out, value);
+
+    out
+}
+
+/// Renders a top-level RDAP nameserver object. WHOIS servers answer a host
+/// query with `Server Name` and `IP Address` lines, so keep those labels.
+fn render_nameserver(out: &mut String, value: &serde_json::Value) {
+    use serde_json::Value;
+
+    let ldh_name = text(value, "ldhName");
+    let unicode_name = text(value, "unicodeName");
+    field(out, "Server Name", ldh_name.clone());
+    if unicode_name != ldh_name {
+        field(out, "Unicode Name", unicode_name);
+    }
+    field(out, "Server Handle", text(value, "handle"));
+
+    if let Some(addresses) = value.get("ipAddresses").and_then(Value::as_object) {
+        for key in ["v4", "v6"] {
+            if let Some(list) = addresses.get(key).and_then(Value::as_array) {
+                for address in list.iter().filter_map(Value::as_str) {
+                    field(out, "IP Address", Some(address.to_string()));
+                }
+            }
+        }
+    }
+
+    if let Some(entities) = value.get("entities").and_then(Value::as_array) {
+        for entity in entities {
+            render_entity(out, entity, None);
+        }
+    }
+
+    let events = value
+        .get("events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(date) = event_date(&events, "last update of RDAP database") {
+        field(out, "RDAP Last Update", Some(date.to_string()));
+    }
+    for event in &events {
+        let action = event
+            .get("eventAction")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if action != "last update of RDAP database" {
+            let label = format!(
+                "Event {}",
+                if action.is_empty() { "unknown" } else { action }
+            );
+            field(
+                out,
+                &label,
+                event
+                    .get("eventDate")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            );
+        }
+    }
+
+    if let Some(statuses) = value.get("status").and_then(Value::as_array) {
+        for status in statuses.iter().filter_map(Value::as_str) {
+            field(out, "Server Status", Some(status.to_string()));
+        }
+    }
+}
+
+fn render_footer(out: &mut String, value: &serde_json::Value) {
+    use serde_json::Value;
+
     if let Some(links) = value.get("links").and_then(Value::as_array) {
         for link in links {
             let href = link.get("href").and_then(Value::as_str).unwrap_or("");
             let rel = link.get("rel").and_then(Value::as_str).unwrap_or("related");
-            field(&mut out, "RDAP Link", Some(format!("{rel} {href}")));
+            field(out, "RDAP Link", Some(format!("{rel} {href}")));
         }
     }
 
     if let Some(redacted) = value.get("redacted").and_then(Value::as_array) {
         for item in redacted {
-            comment(
-                &mut out,
-                &format!("Registry redaction: {}", redacted_name(item)),
-            );
+            comment(out, &format!("Registry redaction: {}", redacted_name(item)));
             if let Some(reason) = item.get("reason").and_then(Value::as_str) {
-                comment(&mut out, reason);
+                comment(out, reason);
             }
             if let Some(path) = item.get("prePath").and_then(Value::as_str) {
-                comment(&mut out, &format!("Registry redaction path: {path}"));
+                comment(out, &format!("Registry redaction path: {path}"));
             }
         }
     }
-
-    out
 }
 
 fn render_entity(out: &mut String, entity: &serde_json::Value, inherited: Option<&str>) {
@@ -806,19 +973,6 @@ fn write_stdout(body: &[u8]) {
     let _ = handle.flush();
 }
 
-fn write_stderr(body: &[u8]) {
-    if body.is_empty() {
-        return;
-    }
-    let stderr = std::io::stderr();
-    let mut handle = stderr.lock();
-    let _ = handle.write_all(body);
-    if !body.ends_with(b"\n") {
-        let _ = handle.write_all(b"\n");
-    }
-    let _ = handle.flush();
-}
-
 fn percent_encode(input: &[u8]) -> String {
     let mut out = String::with_capacity(input.len());
     for &byte in input {
@@ -834,7 +988,7 @@ fn percent_encode(input: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::lookup_in;
+    use super::{fetch, lookup_in, render};
 
     const TABLE: &[(&str, &str)] = &[
         ("de", "https://rdap.denic.de/"),
@@ -874,5 +1028,81 @@ mod tests {
         // Dot boundary: `.aws` is not `.ws`, and no other override is shipped.
         assert_eq!(base_for(b"example.aws"), None);
         assert_eq!(base_for(b"example.de"), None);
+    }
+
+    #[test]
+    fn falls_back_to_the_nameserver_endpoint_when_the_domain_is_missing() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut paths = Vec::new();
+            for index in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).unwrap();
+                paths.push(request_line.trim_end().to_string());
+                let (status, body) = if index == 0 {
+                    ("404 Not Found", "")
+                } else {
+                    (
+                        "200 OK",
+                        r#"{"objectClassName":"nameserver","ldhName":"NS1.MORIZ.COM"}"#,
+                    )
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/rdap+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            paths
+        });
+
+        let fetched = fetch(&format!("http://{address}"), b"ns1.moriz.com").unwrap();
+        let paths = server.join().unwrap();
+
+        assert_eq!(paths[0], "GET /domain/ns1.moriz.com HTTP/1.1");
+        assert_eq!(paths[1], "GET /nameserver/ns1.moriz.com HTTP/1.1");
+        assert_eq!(fetched.response.status_code, 200);
+        assert_eq!(
+            fetched.url,
+            format!("http://{address}/nameserver/ns1.moriz.com")
+        );
+    }
+
+    #[test]
+    fn renders_a_nameserver_object_instead_of_domain_fields() {
+        let value: serde_json::Value = serde_json::from_str(
+            r#"{
+                "objectClassName": "nameserver",
+                "ldhName": "NS1.MORIZ.COM",
+                "ipAddresses": {
+                    "v4": ["108.61.171.158"],
+                    "v6": ["2001:19F0:6C01:C4:5400:FF:FE61:8DE3"]
+                },
+                "events": [{
+                    "eventAction": "last update of RDAP database",
+                    "eventDate": "2026-11-30T16:17:58Z"
+                }]
+            }"#,
+        )
+        .unwrap();
+
+        let rendered = render(
+            &value,
+            "https://rdap.verisign.com/com/v1/nameserver/ns1.moriz.com",
+            None,
+        );
+
+        assert!(rendered.contains("Server Name: NS1.MORIZ.COM\n"));
+        assert!(rendered.contains("IP Address: 108.61.171.158\n"));
+        assert!(rendered.contains("IP Address: 2001:19F0:6C01:C4:5400:FF:FE61:8DE3\n"));
+        assert!(rendered.contains("RDAP Last Update: 2026-11-30T16:17:58Z\n"));
+        assert!(!rendered.contains("Domain Name:"));
     }
 }

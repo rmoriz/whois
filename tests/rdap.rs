@@ -29,10 +29,40 @@ fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_whois"))
 }
 
+/// Accepts `responses.len()` connections and answers them in order.
+fn server_sequence(responses: Vec<Vec<u8>>) -> (String, mpsc::Receiver<Vec<Vec<u8>>>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for response in responses {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 512];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let read = socket.read(&mut buffer).unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+            }
+            requests.push(request);
+            socket.write_all(&response).unwrap();
+        }
+        sender.send(requests).unwrap();
+    });
+    (format!("http://127.0.0.1:{port}"), receiver)
+}
+
 fn rdap_response(body: &[u8]) -> Vec<u8> {
+    rdap_status_response("200 OK", body)
+}
+
+fn rdap_status_response(status: &str, body: &[u8]) -> Vec<u8> {
     [
         format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         )
         .into_bytes(),
@@ -272,6 +302,63 @@ fn rdap_referral_failure_falls_back_to_the_registry() {
 }
 
 #[test]
+fn rdap_falls_back_to_the_nameserver_endpoint_for_a_host_query() {
+    let nameserver_body = br#"{
+        "objectClassName": "nameserver",
+        "ldhName": "NS1.MORIZ.COM",
+        "ipAddresses": {
+            "v4": ["108.61.171.158"],
+            "v6": ["2001:19F0:6C01:C4:5400:FF:FE61:8DE3"]
+        },
+        "events": [{"eventAction": "last update of RDAP database", "eventDate": "2026-11-30T16:17:58Z"}]
+    }"#;
+    let (base, requests) = server_sequence(vec![
+        rdap_status_response("404 Not Found", b"{}"),
+        rdap_response(nameserver_body),
+    ]);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "ns1.moriz.com"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Server Name: NS1.MORIZ.COM"), "{stdout}");
+    assert!(stdout.contains("IP Address: 108.61.171.158"), "{stdout}");
+    assert!(
+        stdout.contains("IP Address: 2001:19F0:6C01:C4:5400:FF:FE61:8DE3"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("% RDAP source: {base}/nameserver/ns1.moriz.com")),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Domain Name:"), "{stdout}");
+
+    let requests = requests.recv().unwrap();
+    let paths: Vec<String> = requests
+        .iter()
+        .map(|request| {
+            String::from_utf8_lossy(request)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "GET /domain/ns1.moriz.com HTTP/1.1",
+            "GET /nameserver/ns1.moriz.com HTTP/1.1"
+        ]
+    );
+}
+
+#[test]
 fn rdap_queries_domain_and_prints_json() {
     let body = br#"{"objectClassName":"domain","ldhName":"example.de"}"#;
     let response = [
@@ -500,18 +587,42 @@ fn rdap_renders_extended_fields() {
 }
 
 #[test]
-fn rdap_http_error_is_reported() {
-    let body = b"{\"errorCode\":404,\"title\":\"Not Found\"}";
-    let response = [
-        format!(
-            "HTTP/1.1 404 Not Found\r\nContent-Type: application/rdap+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        )
-        .into_bytes(),
-        body.to_vec(),
-    ]
-    .concat();
-    let (base, _requests) = server(response);
+fn rdap_not_found_renders_a_short_view_and_succeeds() {
+    // A registry saying "no such object" is a successful query: WHOIS reports
+    // "No match" and exits 0, so RDAP must not turn it into a failure.
+    let body = br#"{
+        "errorCode": 404,
+        "title": "Not Found",
+        "description": ["net.google not found"],
+        "notices": [{"title": "RDAP Terms of Service", "description": ["long boilerplate"]}]
+    }"#;
+    let (base, _requests) = server(rdap_status_response("404 Not Found", body));
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "net.google"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("% HTTP 404 Not Found"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("% net.google not found"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("% RDAP source: "), "stdout: {stdout}");
+    // The raw error object and the notice boilerplate stay out of the view.
+    assert!(!stdout.contains("errorCode"), "stdout: {stdout}");
+    assert!(!stdout.contains("long boilerplate"), "stdout: {stdout}");
+    assert!(output.stderr.is_empty(), "stderr: {:?}", output.stderr);
+}
+
+#[test]
+fn rdap_server_error_keeps_the_view_but_fails() {
+    let body = br#"{"errorCode": 503, "title": "Service Unavailable", "description": ["try again later"]}"#;
+    let (base, _requests) = server(rdap_status_response("503 Service Unavailable", body));
 
     let output = bin()
         .args(["--rdap", "-h", &base, "missing.example"])
@@ -521,9 +632,89 @@ fn rdap_http_error_is_reported() {
         .unwrap();
 
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("404"), "stderr: {stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("% HTTP 503 Service Unavailable"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("% try again later"), "stdout: {stdout}");
+}
+
+#[test]
+fn rdap_json_prints_the_raw_error_body() {
+    let body = br#"{"errorCode": 404, "title": "Not Found", "description": ["missing.example not found"]}"#;
+    let (base, _requests) = server(rdap_status_response("404 Not Found", body));
+
+    let output = bin()
+        .args(["--rdap", "--json", "-h", &base, "missing.example"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, [body.as_slice(), b"\n"].concat());
+}
+
+#[test]
+fn rdap_error_without_a_json_body_points_at_json() {
+    // An HTML error page must not be dumped into the terminal.
+    let body = b"<html><body><h1>502 Bad Gateway</h1></body></html>";
+    let (base, _requests) = server(rdap_status_response("502 Bad Gateway", body));
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "missing.example"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("% HTTP 502"), "stdout: {stdout}");
+    assert!(stdout.contains("--json"), "stdout: {stdout}");
+    assert!(!stdout.contains("<html>"), "stdout: {stdout}");
+}
+
+#[test]
+fn rdap_error_view_cannot_inject_lines() {
+    let body = br#"{
+        "errorCode": 404,
+        "title": "Not Found\u001b[31m",
+        "description": ["first\nforged line\u001b[0m"]
+    }"#;
+    let (base, _requests) = server(rdap_status_response("404 Not Found", body));
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "missing.example"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in stdout.lines() {
+        assert!(line.starts_with('%'), "unprefixed line: {line:?}");
+    }
+    assert!(!stdout.contains('\u{1b}'), "stdout: {stdout:?}");
+}
+
+#[test]
+fn rdap_http_error_is_reported() {
+    let body = b"{\"errorCode\":404,\"title\":\"Not Found\"}";
+    let (base, _requests) = server(rdap_status_response("404 Not Found", body));
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "missing.example"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("404"), "stdout: {stdout}");
 }
 
 #[test]
