@@ -8,10 +8,10 @@ sources="$root/data/sources"
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"; rm -f "$sources/".*.staging' EXIT
 mkdir -p "$sources"
+. "$root/scripts/lib/fetch.sh"
 
 url="https://www.iana.org/assignments/ipv6-unicast-address-assignments/ipv6-unicast-address-assignments.csv"
-curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 300 \
-  --proto '=https' "$url" -o "$tmpdir/ipv6.csv"
+fetch "$tmpdir/ipv6.csv" "$url"
 
 records=$(grep -c -v '^#' "$tmpdir/ipv6.csv" || true)
 if [ "$records" -lt 30 ]; then

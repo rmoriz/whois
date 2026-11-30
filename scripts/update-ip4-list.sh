@@ -8,11 +8,7 @@ sources="$root/data/sources"
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"; rm -f "$sources/".*.staging' EXIT
 mkdir -p "$sources"
-
-fetch() {
-  curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 300 \
-    --proto '=https' "$1" -o "$2"
-}
+. "$root/scripts/lib/fetch.sh"
 
 # Refuse to replace a snapshot with an empty, truncated or error-page file.
 require_records() {
@@ -26,26 +22,32 @@ require_records() {
 }
 
 iana="$tmpdir/ipv4-address-space.csv"
-fetch "https://www.iana.org/assignments/ipv4-address-space/ipv4-address-space.csv" "$iana"
+fetch "$iana" "https://www.iana.org/assignments/ipv4-address-space/ipv4-address-space.csv"
 require_records "$iana" 256
 cp "$iana" "$sources/.ipv4-address-space.csv.staging"
 mv "$sources/.ipv4-address-space.csv.staging" "$sources/ipv4-address-space.csv"
 
 for entry in \
   "ripencc https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest" \
-  "apnic https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest" \
-  "arin https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest" \
-  "lacnic https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest" \
-  "afrinic https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest"
+  "apnic https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest \
+    https://ftp.ripe.net/pub/stats/apnic/delegated-apnic-extended-latest" \
+  "arin https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest \
+    https://ftp.ripe.net/pub/stats/arin/delegated-arin-extended-latest" \
+  "lacnic https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest \
+    https://ftp.ripe.net/pub/stats/lacnic/delegated-lacnic-extended-latest" \
+  "afrinic https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest \
+    https://ftp.ripe.net/pub/stats/afrinic/delegated-afrinic-extended-latest"
 do
   set -f
   set -- $entry
   set +f
   name=$1
-  url=$2
-  fetch "$url" "$tmpdir/$name.csv"
+  shift
+  # RIPE mirrors the other RIRs' files byte for byte, so a blocked upstream
+  # still yields an identical snapshot.
+  fetch "$tmpdir/$name.csv" "$@"
   {
-    printf '# extracted from %s\n' "$url"
+    printf '# extracted from %s\n' "$fetched_url"
     awk -F'|' \
       '$3=="ipv4" && ($7=="allocated" || $7=="assigned" || $7=="reserved") {
         print $4 "\t" $5 "\t" $7

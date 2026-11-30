@@ -8,11 +8,7 @@ sources="$root/data/sources"
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"; rm -f "$sources/".*.staging' EXIT
 mkdir -p "$sources"
-
-fetch() {
-  curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 300 \
-    --proto '=https' "$1" -o "$2"
-}
+. "$root/scripts/lib/fetch.sh"
 
 require_records() {
   file=$1
@@ -26,7 +22,7 @@ require_records() {
 
 for number in 1 2; do
   name="as-numbers-$number.csv"
-  fetch "https://www.iana.org/assignments/as-numbers/$name" "$tmpdir/$name"
+  fetch "$tmpdir/$name" "https://www.iana.org/assignments/as-numbers/$name"
   require_records "$tmpdir/$name" 100
   cp "$tmpdir/$name" "$sources/.$name.staging"
   mv "$sources/.$name.staging" "$sources/$name"
@@ -34,19 +30,25 @@ done
 
 for entry in \
   "ripencc https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest" \
-  "apnic https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest" \
-  "arin https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest" \
-  "lacnic https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest" \
-  "afrinic https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest"
+  "apnic https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest \
+    https://ftp.ripe.net/pub/stats/apnic/delegated-apnic-extended-latest" \
+  "arin https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest \
+    https://ftp.ripe.net/pub/stats/arin/delegated-arin-extended-latest" \
+  "lacnic https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest \
+    https://ftp.ripe.net/pub/stats/lacnic/delegated-lacnic-extended-latest" \
+  "afrinic https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest \
+    https://ftp.ripe.net/pub/stats/afrinic/delegated-afrinic-extended-latest"
 do
   set -f
   set -- $entry
   set +f
   name=$1
-  url=$2
-  fetch "$url" "$tmpdir/$name.csv"
+  shift
+  # RIPE mirrors the other RIRs' files byte for byte, so a blocked upstream
+  # still yields an identical snapshot.
+  fetch "$tmpdir/$name.csv" "$@"
   {
-    printf '# extracted from %s\n' "$url"
+    printf '# extracted from %s\n' "$fetched_url"
     awk -F'|' \
       '$3=="asn" && ($7=="allocated" || $7=="assigned" || $7=="reserved") {
         print $4 "\t" $5 "\t" $7
