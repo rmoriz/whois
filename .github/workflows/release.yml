@@ -235,11 +235,17 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
+          # Release notes live in the repository; GitHub's generated notes are
+          # the fallback for a tag without one.
+          notes=(--generate-notes)
+          if [ -f "docs/releases/$tag.md" ]; then
+            notes=(--notes-file "docs/releases/$tag.md")
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             # A re-run for an existing tag: replace the assets.
             gh release upload "$tag" dist/* --clobber
           else
             gh release create "$tag" dist/* \
               --title "$tag" \
-              --generate-notes
+              "${notes[@]}"
           fi
