@@ -173,7 +173,7 @@ fn non_utf8_query_survives_verbose() {
 #[test]
 fn sends_the_project_client_tag_to_ripe_servers() {
     let cli = parse_from(os(&["whois", "AS3333"]));
-    assert_eq!(cli.client_tag, b"rmoriz/0.2.0".to_vec());
+    assert_eq!(cli.client_tag, b"rmoriz/0.3.0".to_vec());
     let cli = parse_from(os(&["whois", "-V", "custom/1.2", "AS3333"]));
     assert_eq!(cli.client_tag, b"custom/1.2".to_vec());
 }
@@ -190,7 +190,7 @@ fn version_names_project_upstream_and_license() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "whois/rmoriz 0.2.0\n\nBased on whois 5.6.6 by Marco d'Itri.\n\nCopyright (C) 2026 Roland Moriz\nhttps://github.com/rmoriz/whois\n\nLicense GPL-2.0-or-later.\n"
+        "whois/rmoriz 0.3.0\n\nBased on whois 5.6.6 by Marco d'Itri.\n\nCopyright (C) 2026 Roland Moriz\nhttps://github.com/rmoriz/whois\n\nLicense GPL-2.0-or-later.\n"
     );
 }
 

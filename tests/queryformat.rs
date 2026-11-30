@@ -3,8 +3,8 @@ use whois::whois::queryformat::*;
 
 #[test]
 fn ripe_server_gets_the_project_client_tag() {
-    let q = queryformat(b"whois.ripe.net", b"", b"AS3333", b"rmoriz/0.2.0");
-    assert_eq!(q.bytes, b"-V rmoriz/0.2.0 --charset UTF-8 AS3333".to_vec());
+    let q = queryformat(b"whois.ripe.net", b"", b"AS3333", b"rmoriz/0.3.0");
+    assert_eq!(q.bytes, b"-V rmoriz/0.3.0 --charset UTF-8 AS3333".to_vec());
 }
 
 #[test]

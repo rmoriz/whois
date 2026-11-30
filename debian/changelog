@@ -1,3 +1,18 @@
+whois-rmoriz (0.3.0-1) unstable; urgency=medium
+
+  * Use the platform TLS stack (Secure Transport on macOS, OpenSSL
+    elsewhere) instead of bundled rustls; macOS and glibc Linux binaries
+    shrink by about 1.1-1.4 MB and trust anchors come from the host store.
+  * Ship an Alpine .apk that links the distribution's OpenSSL and libidn2
+    instead of a static musl tarball.
+  * Render RDAP negative answers as a short % view and exit 0 for "not
+    found", matching the WHOIS half.
+  * Resolve nameserver records under RDAP for host queries and show the
+    registry-held glue addresses.
+  * Print % Registry redaction lines with the metadata header.
+
+ -- Roland Moriz <roland@moriz.de>  Mon, 30 Nov 2026 18:21:02 +0100
+
 whois-rmoriz (0.2.0-1) unstable; urgency=medium
 
   * Pack the generated address tables into byte-indexed arrays: the binary
