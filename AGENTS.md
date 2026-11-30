@@ -29,6 +29,11 @@ WHOIS_REF_DIR=$PWD/reference cargo test --test fidelity
 MSRV is Rust 1.85 (Debian trixie). Do not introduce dependencies that need a
 newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 
+Build dependencies: libidn2, optionally libxcrypt for the full `mkpasswd`
+method list, and OpenSSL for HTTPS (`libssl-dev` on Debian/Ubuntu, the base
+system OpenSSL/LibreSSL on the BSDs). macOS needs nothing extra, because RDAP
+uses Secure Transport.
+
 ## Layout
 
 - `src/whois/` — CLI, getopt wrapper, server guessing, query formatting,
@@ -38,6 +43,8 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 - `src/crypt.rs` — libxcrypt FFI, `pwhash` fallback.
 - `data/` — source lists and snapshots; `build.rs` generates the Rust tables.
 - `po/` — upstream gettext catalogs, embedded at build time.
+- `alpine/APKBUILD` — Alpine package definition;
+  `scripts/build-alpine-apk.sh` builds it inside `alpine:3.22`.
 - `tests/fidelity.rs` — byte-exact comparisons with the C reference.
 
 ## Behavioural rules
@@ -58,6 +65,11 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
   server body. `% Registry redaction:` lines are metadata from the registry.
 - Emoji conversion is opt-in (`--emoji`): IDNA first, raw Punycode only for
   labels IDNA rejects. Never punycode compatibility emoji that map to text.
+- HTTPS for RDAP goes through `native-tls`, so TLS is the platform's: Secure
+  Transport on macOS, OpenSSL elsewhere. Trust anchors come from the host
+  store, not from a bundled root list. Do not reintroduce a bundled TLS stack
+  without a size and packaging decision, see `docs/releases/v0.2.0.md` for the
+  measurements behind the current choice.
 
 ## Data lists and generators
 
@@ -99,7 +111,9 @@ newer compiler. Prefer minimal, pure-Rust dependencies over large trees.
 
 - Branch: `main`; remote `origin https://github.com/rmoriz/whois.git`.
 - Releases: tags `v*` publish versioned assets; every source push also moves
-  the rolling `latest` release. Asset names are `whois-<target>.tar.gz`.
+  the rolling `latest` release. Asset names are `whois-<target>.tar.gz`,
+  `whois-rmoriz_<arch>.deb` and `whois-rmoriz_<arch>.apk`. `pkgver` in
+  `alpine/APKBUILD` and the version in `debian/changelog` follow `Cargo.toml`.
 - Commit messages explain why, not just what.
 - Do not add `Co-Authored-By: Claude` or other agent trailers.
 - Keep `Cargo.lock`, `data/sources/*.csv`, `data/sources/*.tsv.gz` and

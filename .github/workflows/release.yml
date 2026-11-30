@@ -75,32 +75,33 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Static musl binaries: the glibc assets above do not run on Alpine.
-  musl:
+  # Alpine is the only musl target: ship an .apk that links the distribution's
+  # openssl and libidn2 instead of a static binary carrying its own TLS stack.
+  alpine:
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-latest
-            target: x86_64-unknown-linux-musl
+            arch: x86_64
           - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
+            arch: aarch64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - name: Build in Alpine
         env:
-          NAME: whois-${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           docker run --rm \
             -v "$PWD":/src -w /src \
-            -e NAME="$NAME" \
+            -e ARCH="$ARCH" \
             -e RUN_UID="$(id -u)" -e RUN_GID="$(id -g)" \
-            alpine:3.22 sh -c './scripts/build-alpine.sh "$NAME"'
+            alpine:3.22 sh -c './scripts/build-alpine-apk.sh "$ARCH"'
       - uses: actions/upload-artifact@v7
         with:
-          name: dist-${{ matrix.target }}
+          name: dist-alpine-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
@@ -207,7 +208,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [debian, build, musl, freebsd, openbsd, netbsd]
+    needs: [debian, build, alpine, freebsd, openbsd, netbsd]
     runs-on: ubuntu-latest
     env:
       # This job only downloads artifacts, so there is no checkout and no git

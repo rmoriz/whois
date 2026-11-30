@@ -14,7 +14,8 @@ on:
       - "debian/**"
       - "man/**"
       - "completions/**"
-      - "scripts/build-alpine.sh"
+      - "scripts/build-alpine-apk.sh"
+      - "alpine/**"
       - ".github/workflows/binaries.yml"
       - ".github/workflows/debian.yml"
   workflow_dispatch:
@@ -51,7 +52,7 @@ jobs:
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libidn2-dev libcrypt-dev
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libidn2-dev libcrypt-dev libssl-dev
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
@@ -89,35 +90,36 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Static musl binaries: the glibc assets above do not run on Alpine.
-  musl:
+  # Alpine is the only musl target: ship an .apk that links the distribution's
+  # openssl and libidn2 instead of a static binary carrying its own TLS stack.
+  alpine:
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-latest
-            target: x86_64-unknown-linux-musl
+            arch: x86_64
           - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
+            arch: aarch64
     concurrency:
-      group: binaries-${{ github.ref }}-${{ matrix.target }}
+      group: binaries-${{ github.ref }}-alpine-${{ matrix.arch }}
       cancel-in-progress: true
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - name: Build in Alpine
         env:
-          NAME: whois-${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           docker run --rm \
             -v "$PWD":/src -w /src \
-            -e NAME="$NAME" \
+            -e ARCH="$ARCH" \
             -e RUN_UID="$(id -u)" -e RUN_GID="$(id -g)" \
-            alpine:3.22 sh -c './scripts/build-alpine.sh "$NAME"'
+            alpine:3.22 sh -c './scripts/build-alpine-apk.sh "$ARCH"'
       - uses: actions/upload-artifact@v7
         with:
-          name: dist-${{ matrix.target }}
+          name: dist-alpine-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
@@ -232,7 +234,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [debian, build, musl, freebsd, openbsd, netbsd]
+    needs: [debian, build, alpine, freebsd, openbsd, netbsd]
     runs-on: ubuntu-latest
     # Never cancel an upload halfway; a queued publish runs after this one.
     concurrency:
@@ -267,7 +269,8 @@ jobs:
           # pruned below, so their old checksums are not carried over.
           if [ -s ../previous/SHA256SUMS ]; then
             awk 'NR == FNR { present[$2] = 1; print; next }
-                 !($2 in present) && $2 !~ /\.deb$/' SHA256SUMS ../previous/SHA256SUMS > merged
+                 !($2 in present) && $2 !~ /\.deb$/ &&
+                 $2 !~ /unknown-linux-musl\.tar\.gz$/' SHA256SUMS ../previous/SHA256SUMS > merged
             mv merged SHA256SUMS
           fi
           cat SHA256SUMS
@@ -298,12 +301,16 @@ jobs:
               --title "$title" --notes "$notes"
           fi
           gh release upload "$tag" dist/* --clobber
-          # Drop obsolete versioned .deb assets; the stable names replace them.
+          # Drop obsolete versioned .deb assets and the musl tarballs that the
+          # Alpine packages replaced; the stable names supersede them.
           gh release view "$tag" --json assets -q '.assets[].name' |
             while IFS= read -r asset; do
               case "$asset" in
                 whois-rmoriz_amd64.deb|whois-rmoriz_arm64.deb) ;;
                 whois-rmoriz_*.deb)
+                  gh release delete-asset "$tag" "$asset" --yes
+                  ;;
+                whois-*-unknown-linux-musl.tar.gz)
                   gh release delete-asset "$tag" "$asset" --yes
                   ;;
               esac
