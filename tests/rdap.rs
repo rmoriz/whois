@@ -359,6 +359,53 @@ fn rdap_falls_back_to_the_nameserver_endpoint_for_a_host_query() {
 }
 
 #[test]
+fn rdap_falls_back_to_the_nameserver_endpoint_when_a_domain_query_is_rejected() {
+    // PIR answers a multi-label `/domain/` path with 400 instead of 404,
+    // though the same name is a valid nameserver.
+    let nameserver_body = br#"{
+        "objectClassName": "nameserver",
+        "ldhName": "NS2.MORIZ.ORG",
+        "ipAddresses": {"v4": ["108.61.171.158"]}
+    }"#;
+    let (base, requests) = server_sequence(vec![
+        rdap_status_response("400 Bad Request", b"{}"),
+        rdap_response(nameserver_body),
+    ]);
+
+    let output = bin()
+        .args(["--rdap", "-h", &base, "ns2.moriz.org"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Server Name: NS2.MORIZ.ORG"), "{stdout}");
+    assert!(stdout.contains("IP Address: 108.61.171.158"), "{stdout}");
+    assert!(
+        stdout.contains(&format!("% RDAP source: {base}/nameserver/ns2.moriz.org")),
+        "{stdout}"
+    );
+
+    let requests = requests.recv().unwrap();
+    let first_line = |request: &Vec<u8>| {
+        String::from_utf8_lossy(request)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .to_string()
+    };
+    assert_eq!(
+        requests.iter().map(first_line).collect::<Vec<_>>(),
+        [
+            "GET /domain/ns2.moriz.org HTTP/1.1",
+            "GET /nameserver/ns2.moriz.org HTTP/1.1"
+        ]
+    );
+}
+
+#[test]
 fn rdap_queries_domain_and_prints_json() {
     let body = br#"{"objectClassName":"domain","ldhName":"example.de"}"#;
     let response = [

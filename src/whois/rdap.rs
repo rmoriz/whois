@@ -72,11 +72,12 @@ struct Fetched {
 /// Fetches a domain record and, when the registry has no such domain, retries
 /// the same name as a nameserver object. WHOIS servers decide the object class
 /// themselves, so names like `ns1.example.com` resolve to a host record; RDAP
-/// needs the `/nameserver/` interface instead.
+/// needs the `/nameserver/` interface instead. Registries differ on rejecting a
+/// multi-label domain path: Verisign says 404, PIR says 400.
 fn fetch(base: &str, query: &[u8]) -> Result<Fetched, minreq::Error> {
     let domain_url = object_url(base, "domain", query);
     let response = request(&domain_url)?;
-    if response.status_code == 404 {
+    if matches!(response.status_code, 400 | 404) {
         let nameserver_url = object_url(base, "nameserver", query);
         if let Ok(nameserver) = request(&nameserver_url) {
             if (200..300).contains(&nameserver.status_code) {
@@ -371,6 +372,7 @@ pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -
             push_field_line(&mut out, &names.join(", "));
         }
     }
+    render_redactions(&mut out, value);
 
     for key in ["notices", "remarks"] {
         if let Some(items) = value.get(key).and_then(Value::as_array) {
@@ -658,6 +660,12 @@ fn render_footer(out: &mut String, value: &serde_json::Value) {
             field(out, "RDAP Link", Some(format!("{rel} {href}")));
         }
     }
+}
+
+/// Lists the fields the registry withheld from the record. This is metadata,
+/// so it belongs with the header instead of trailing the rendered object.
+fn render_redactions(out: &mut String, value: &serde_json::Value) {
+    use serde_json::Value;
 
     if let Some(redacted) = value.get("redacted").and_then(Value::as_array) {
         for item in redacted {
@@ -1073,6 +1081,28 @@ mod tests {
             fetched.url,
             format!("http://{address}/nameserver/ns1.moriz.com")
         );
+    }
+
+    #[test]
+    fn registry_redactions_precede_the_record_fields() {
+        let value: serde_json::Value = serde_json::from_str(
+            r#"{
+                "objectClassName": "domain",
+                "ldhName": "EXAMPLE.COM",
+                "redacted": [{
+                    "name": {"type": "Registrant Email"},
+                    "prePath": "entities[0].vcardArray[1][2][3]"
+                }]
+            }"#,
+        )
+        .unwrap();
+
+        let rendered = render(&value, "https://rdap.example/domain/example.com", None);
+        let redaction = rendered
+            .find("% Registry redaction: Registrant Email")
+            .expect("redaction line");
+        let domain = rendered.find("Domain Name:").expect("domain line");
+        assert!(redaction < domain, "{rendered}");
     }
 
     #[test]
