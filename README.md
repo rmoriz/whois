@@ -82,7 +82,8 @@ cargo build --release
 Alpine Linux (musl):
 
 ```sh
-apk add whois-rmoriz
+curl -fsSLO https://github.com/rmoriz/whois/releases/latest/download/whois-rmoriz_x86_64.apk
+apk add --allow-untrusted ./whois-rmoriz_x86_64.apk
 ```
 
 Or build the package from a checkout:
