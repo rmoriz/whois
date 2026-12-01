@@ -77,7 +77,9 @@ whois --whois example.de         # force WHOIS (even if RDAP would be the defaul
   record. `--no-recursion` disables that follow; `--json` still returns the
   unmodified registry body.
   `--json` returns the unmodified JSON body instead (for scripts).
-  HTTP errors go to stderr with status 1, network/TLS errors with status 2.
+  Non-2xx answers are rendered as the same short `%` view on stdout: a 404 is a
+  successful query (exit 0), other statuses exit 1; network/TLS errors go to
+  stderr with status 2.
 - There is no automatic fallback to WHOIS.
 - Every RDAP request sends `Accept: application/rdap+json` and
   `User-Agent: whois-rmoriz/<version> (+https://github.com/rmoriz/whois)`.

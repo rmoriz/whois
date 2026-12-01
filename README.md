@@ -264,6 +264,10 @@ metadata (e.g. GDPR/ICANN redaction); the client does not remove fields itself.
 The text rendering is a curated view, so use `--json` to see every field the
 server actually returned.
 
+The full decision order, the nameserver endpoint fallback and every WHOIS
+referral/RDAP redirect exception are documented in
+[docs/SPECIAL-CASES.md](docs/SPECIAL-CASES.md).
+
 ## Updating data lists
 
 `data/` is the source of truth for the generated tables; `reference/` is only

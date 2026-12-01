@@ -45,6 +45,8 @@ uses Secure Transport.
 - `po/` — upstream gettext catalogs, embedded at build time.
 - `alpine/APKBUILD` — Alpine package definition;
   `scripts/build-alpine-apk.sh` builds it inside `alpine:3.22`.
+- `docs/SPECIAL-CASES.md` — protocol selection, nameserver handling, WHOIS
+  referrals, RDAP redirects and every fallback/exception.
 - `tests/fidelity.rs` — byte-exact comparisons with the C reference.
 
 ## Behavioural rules
