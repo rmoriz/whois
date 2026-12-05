@@ -22,10 +22,14 @@ mod backend {
     pub(crate) fn crypt(password: &[u8], salt: &str) -> Option<String> {
         let password = CString::new(password).ok()?;
         let salt = CString::new(salt).ok()?;
+        // SAFETY: both pointers come from live CString values.
         let result = unsafe { libc_crypt(password.as_ptr(), salt.as_ptr()) };
         if result.is_null() {
             return None;
         }
+        // SAFETY: crypt returns a non-NULL NUL-terminated static buffer that
+        // stays valid until the next crypt call, which this function does not
+        // make.
         let bytes = unsafe { CStr::from_ptr(result) }.to_bytes();
         if bytes.first() == Some(&b'*') {
             return None;
@@ -34,27 +38,34 @@ mod backend {
     }
 
     /// Builds a salt for `prefix` with libxcrypt's `crypt_gensalt`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the entropy buffer is longer than `c_int::MAX`; the fixed
+    /// `[u8; 64]` callers cannot reach that.
     pub fn gensalt(prefix: Option<&str>, rounds: u32, entropy: &[u8; 64]) -> Option<String> {
         let prefix = match prefix {
             Some(prefix) => Some(CString::new(prefix).ok()?),
             None => None,
         };
+        // SAFETY: the prefix pointer is NULL or points at a live CString, the
+        // entropy buffer is live, and the count/length match the C signature.
         let result = unsafe {
             libc_crypt_gensalt(
                 prefix
                     .as_ref()
-                    .map(|value| value.as_ptr())
-                    .unwrap_or(std::ptr::null()),
-                rounds as c_ulong,
-                entropy.as_ptr() as *const c_char,
-                entropy.len() as c_int,
+                    .map_or(std::ptr::null(), |value| value.as_ptr()),
+                c_ulong::from(rounds),
+                entropy.as_ptr().cast::<c_char>(),
+                c_int::try_from(entropy.len()).expect("entropy length fits c_int"),
             )
         };
         if result.is_null() {
             return None;
         }
-        // `crypt_gensalt` returns a pointer into a static buffer that
-        // libxcrypt overwrites on the next call; it must not be freed.
+        // SAFETY: crypt_gensalt returns a non-NULL NUL-terminated static
+        // buffer that libxcrypt overwrites on the next call; it must not be
+        // freed.
         let bytes = unsafe { CStr::from_ptr(result) }.to_bytes().to_vec();
         Some(String::from_utf8_lossy(&bytes).into_owned())
     }
