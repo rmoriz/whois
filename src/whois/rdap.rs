@@ -3,6 +3,7 @@
 
 use crate::whois::target;
 use crate::whois::text;
+use std::fmt::Write as _;
 use std::io::Write;
 
 /// Returns the opt-in RDAP base URL for a normalized query.
@@ -15,6 +16,7 @@ pub fn bootstrap_for(query: &[u8]) -> Option<&'static str> {
     lookup_base_in(target::rdap_bootstrap(), query)
 }
 
+/// Returns the first base URL whose suffix matches `query`.
 pub fn lookup_base_in<'a>(table: &'a [(&'a str, &'a str)], query: &[u8]) -> Option<&'a str> {
     lookup_in(table, query).map(first_url)
 }
@@ -23,6 +25,7 @@ fn first_url(base: &str) -> &str {
     base.split(',').next().unwrap_or(base).trim()
 }
 
+/// Returns the base URL of the first entry whose TLD matches `query`.
 pub fn lookup_in<'a>(table: &'a [(&'a str, &'a str)], query: &[u8]) -> Option<&'a str> {
     table
         .iter()
@@ -33,31 +36,42 @@ pub fn lookup_in<'a>(table: &'a [(&'a str, &'a str)], query: &[u8]) -> Option<&'
         .map(|(_, base)| *base)
 }
 
+/// Output and recursion options for one RDAP run.
+#[derive(Debug, Clone, Copy)]
+pub struct Options {
+    /// Print the server, URL and referral notices.
+    pub verbose: bool,
+    /// Print the raw JSON body instead of the WHOIS-like view.
+    pub raw_json: bool,
+    /// Do not follow a `rel: related` referral.
+    pub no_recursion: bool,
+}
+
 /// Queries `{base}/domain/{domain}` and writes a WHOIS-like rendering.
-pub fn run(base: &str, domain: &[u8], verbose: bool, raw_json: bool, no_recursion: bool) -> i32 {
+pub fn run(base: &str, domain: &[u8], options: Options) -> i32 {
     if domain.is_empty() || domain.contains(&b' ') {
-        eprintln!("rdap: the query must be a single domain name");
+        write_stderr(b"rdap: the query must be a single domain name\n");
         return 1;
     }
 
     let base = with_scheme(base);
     let url = object_url(&base, "domain", domain);
-    if verbose {
-        println!("Using RDAP server {base}.");
-        println!("Query URL: {url}\n");
+    if options.verbose {
+        write_stdout(format!("Using RDAP server {base}.\n").as_bytes());
+        write_stdout(format!("Query URL: {url}\n\n").as_bytes());
     }
 
     match fetch(&base, domain) {
         Ok(fetched) => {
-            if verbose && fetched.retried {
-                println!("Query URL: {}\n", fetched.url);
+            if options.verbose && fetched.retried {
+                write_stdout(format!("Query URL: {}\n\n", fetched.url).as_bytes());
             }
             let status = fetched.response.status_code;
             let body = fetched.response.into_bytes();
-            emit(status, &body, &fetched.url, verbose, raw_json, no_recursion)
+            emit(status, &body, &fetched.url, options)
         }
         Err(error) => {
-            eprintln!("rdap: {error}");
+            write_stderr(format!("rdap: {error}\n").as_bytes());
             2
         }
     }
@@ -128,30 +142,23 @@ fn with_scheme(base: &str) -> String {
     }
 }
 
-fn emit(
-    status: u16,
-    body: &[u8],
-    source: &str,
-    verbose: bool,
-    raw_json: bool,
-    no_recursion: bool,
-) -> i32 {
+fn emit(status: u16, body: &[u8], source: &str, options: Options) -> i32 {
     if !(200..300).contains(&status) {
-        return emit_error(status, body, source, raw_json);
+        return emit_error(status, body, source, options);
     }
-    if raw_json {
+    if options.raw_json {
         write_stdout(body);
         return 0;
     }
     let value = match serde_json::from_slice::<serde_json::Value>(body) {
         Ok(value) => value,
         Err(error) => {
-            eprintln!("rdap: cannot interpolate response: {error}");
+            write_stderr(format!("rdap: cannot interpolate response: {error}\n").as_bytes());
             write_stdout(body);
             return 1;
         }
     };
-    let (value, contacts) = follow_referral(value, source, verbose, no_recursion);
+    let (value, contacts) = follow_referral(value, source, options);
     write_stdout(render(&value, source, contacts.as_deref()).as_bytes());
     0
 }
@@ -161,17 +168,13 @@ fn emit(
 /// "No such object" is a successful query: the WHOIS half prints the
 /// registry's "No match" and exits 0, so a 404 must not turn into a failure
 /// here either. Every other status is an error.
-fn emit_error(status: u16, body: &[u8], source: &str, raw_json: bool) -> i32 {
-    if raw_json {
+fn emit_error(status: u16, body: &[u8], source: &str, options: Options) -> i32 {
+    if options.raw_json {
         write_stdout(body);
     } else {
         write_stdout(error_view(status, body, source).as_bytes());
     }
-    if status == 404 {
-        0
-    } else {
-        1
-    }
+    i32::from(status != 404)
 }
 
 /// The registry's own wording, `%`-prefixed like the successful view. The
@@ -217,17 +220,16 @@ fn error_view(status: u16, body: &[u8], source: &str) -> String {
 fn follow_referral(
     mut value: serde_json::Value,
     source: &str,
-    verbose: bool,
-    no_recursion: bool,
+    options: Options,
 ) -> (serde_json::Value, Option<String>) {
-    if no_recursion || !collect_contacts(&value).is_empty() {
+    if options.no_recursion || !collect_contacts(&value).is_empty() {
         return (value, None);
     }
     let Some(related) = related_url(&value, source) else {
         return (value, None);
     };
-    if verbose {
-        println!("Following RDAP referral to {}.", printable(&related));
+    if options.verbose {
+        write_stdout(format!("Following RDAP referral to {}.\n", printable(&related)).as_bytes());
     }
     let next = match request(&related) {
         Ok(response) if (200..300).contains(&response.status_code) => {
@@ -356,7 +358,7 @@ pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -
     out.push_str(
         "% This response was interpolated from RDAP JSON, not retrieved from a WHOIS server.\n",
     );
-    out.push_str(&format!("% RDAP source: {source}\n"));
+    writeln!(out, "% RDAP source: {source}").expect("write to String");
     if let Some(contacts) = contacts {
         out.push_str("% RDAP contacts: ");
         push_field_line(&mut out, contacts);
@@ -423,6 +425,21 @@ pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -
         }
     }
 
+    render_events(&mut out, value);
+    render_status(&mut out, value, "Domain Status");
+    render_variants(&mut out, value);
+    render_nameservers(&mut out, value);
+    render_dnssec(&mut out, value);
+
+    render_footer(&mut out, value);
+
+    out
+}
+
+/// Renders the `events` array with the WHOIS date labels.
+fn render_events(out: &mut String, value: &serde_json::Value) {
+    use serde_json::Value;
+
     let events = value
         .get("events")
         .and_then(Value::as_array)
@@ -436,7 +453,7 @@ pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -
         ("last update of RDAP database", "RDAP Last Update"),
     ] {
         if let Some(date) = event_date(&events, action) {
-            field(&mut out, label, Some(date.to_string()));
+            field(out, label, Some(date.to_string()));
         }
     }
     for event in &events {
@@ -457,7 +474,7 @@ pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -
                 if action.is_empty() { "unknown" } else { action }
             );
             field(
-                &mut out,
+                out,
                 &label,
                 event
                     .get("eventDate")
@@ -466,123 +483,142 @@ pub fn render(value: &serde_json::Value, source: &str, contacts: Option<&str>) -
             );
         }
     }
+}
+
+/// Renders the `status` array under the given WHOIS label.
+fn render_status(out: &mut String, value: &serde_json::Value, label: &str) {
+    use serde_json::Value;
 
     if let Some(statuses) = value.get("status").and_then(Value::as_array) {
         for status in statuses.iter().filter_map(Value::as_str) {
-            field(&mut out, "Domain Status", Some(status.to_string()));
+            field(out, label, Some(status.to_string()));
         }
     }
+}
 
-    if let Some(variants) = value.get("variants").and_then(Value::as_array) {
-        for variant in variants {
-            let Some(name) = variant.get("ldhName").and_then(Value::as_str) else {
-                continue;
-            };
-            let relations = variant
-                .get("relation")
-                .and_then(Value::as_array)
-                .map(|relations| {
-                    relations
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(",")
-                })
-                .unwrap_or_default();
-            field(
-                &mut out,
-                "IDN Variant",
-                Some(if relations.is_empty() {
-                    name.to_string()
-                } else {
-                    format!("{name} ({relations})")
-                }),
-            );
-        }
+/// Renders the IDN `variants` array.
+fn render_variants(out: &mut String, value: &serde_json::Value) {
+    use serde_json::Value;
+
+    let Some(variants) = value.get("variants").and_then(Value::as_array) else {
+        return;
+    };
+    for variant in variants {
+        let Some(name) = variant.get("ldhName").and_then(Value::as_str) else {
+            continue;
+        };
+        let relations = variant
+            .get("relation")
+            .and_then(Value::as_array)
+            .map(|relations| {
+                relations
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_default();
+        field(
+            out,
+            "IDN Variant",
+            Some(if relations.is_empty() {
+                name.to_string()
+            } else {
+                format!("{name} ({relations})")
+            }),
+        );
     }
+}
 
-    if let Some(nameservers) = value.get("nameservers").and_then(Value::as_array) {
-        for nameserver in nameservers {
-            if let Some(name) = nameserver.get("ldhName").and_then(Value::as_str) {
-                field(&mut out, "Name Server", Some(name.to_string()));
+/// Renders the `nameservers` array of a domain object.
+fn render_nameservers(out: &mut String, value: &serde_json::Value) {
+    use serde_json::Value;
+
+    let Some(nameservers) = value.get("nameservers").and_then(Value::as_array) else {
+        return;
+    };
+    for nameserver in nameservers {
+        if let Some(name) = nameserver.get("ldhName").and_then(Value::as_str) {
+            field(out, "Name Server", Some(name.to_string()));
+        }
+        if let Some(handle) = nameserver.get("handle").and_then(Value::as_str) {
+            field(out, "Name Server Handle", Some(handle.to_string()));
+        }
+        if let Some(statuses) = nameserver.get("status").and_then(Value::as_array) {
+            for status in statuses.iter().filter_map(Value::as_str) {
+                field(out, "Name Server Status", Some(status.to_string()));
             }
-            if let Some(handle) = nameserver.get("handle").and_then(Value::as_str) {
-                field(&mut out, "Name Server Handle", Some(handle.to_string()));
-            }
-            if let Some(statuses) = nameserver.get("status").and_then(Value::as_array) {
-                for status in statuses.iter().filter_map(Value::as_str) {
-                    field(&mut out, "Name Server Status", Some(status.to_string()));
-                }
-            }
-            if let Some(addresses) = nameserver.get("ipAddresses").and_then(Value::as_object) {
-                for key in ["v4", "v6"] {
-                    if let Some(list) = addresses.get(key).and_then(Value::as_array) {
-                        for address in list.iter().filter_map(Value::as_str) {
-                            field(&mut out, "Name Server IP", Some(address.to_string()));
-                        }
+        }
+        if let Some(addresses) = nameserver.get("ipAddresses").and_then(Value::as_object) {
+            for key in ["v4", "v6"] {
+                if let Some(list) = addresses.get(key).and_then(Value::as_array) {
+                    for address in list.iter().filter_map(Value::as_str) {
+                        field(out, "Name Server IP", Some(address.to_string()));
                     }
                 }
             }
         }
     }
+}
 
-    if let Some(dnssec) = value.get("secureDNS") {
-        let zone = dnssec
-            .get("zoneSigned")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let delegation = dnssec
-            .get("delegationSigned")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let state = if delegation {
-            "signedDelegation"
-        } else if zone {
-            "signed"
-        } else {
-            "unsigned"
-        };
-        field(&mut out, "DNSSEC", Some(state.to_string()));
+/// Renders the `secureDNS` object.
+fn render_dnssec(out: &mut String, value: &serde_json::Value) {
+    use serde_json::Value;
 
-        if let Some(ds_data) = dnssec.get("dsData").and_then(Value::as_array) {
-            for ds in ds_data {
-                let key_tag = ds.get("keyTag").and_then(Value::as_u64);
-                let algorithm = ds.get("algorithm").and_then(Value::as_u64);
-                let digest_type = ds.get("digestType").and_then(Value::as_u64);
-                let digest = ds.get("digest").and_then(Value::as_str);
-                if let (Some(key_tag), Some(algorithm), Some(digest_type), Some(digest)) =
-                    (key_tag, algorithm, digest_type, digest)
-                {
-                    field(
-                        &mut out,
-                        "DS Data",
-                        Some(format!("{key_tag} {algorithm} {digest_type} {digest}")),
-                    );
-                }
-            }
-        }
-        if let Some(key_data) = dnssec.get("keyData").and_then(Value::as_array) {
-            for key in key_data {
-                let flags = key.get("flags").and_then(Value::as_u64);
-                let protocol = key.get("protocol").and_then(Value::as_u64);
-                let algorithm = key.get("algorithm").and_then(Value::as_u64);
-                let public_key = key.get("publicKey").and_then(Value::as_str);
-                if let (Some(flags), Some(protocol), Some(algorithm), Some(public_key)) =
-                    (flags, protocol, algorithm, public_key)
-                {
-                    field(
-                        &mut out,
-                        "DNSKEY Data",
-                        Some(format!("{flags} {protocol} {algorithm} {public_key}")),
-                    );
-                }
+    let Some(dnssec) = value.get("secureDNS") else {
+        return;
+    };
+    let zone = dnssec
+        .get("zoneSigned")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let delegation = dnssec
+        .get("delegationSigned")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let state = if delegation {
+        "signedDelegation"
+    } else if zone {
+        "signed"
+    } else {
+        "unsigned"
+    };
+    field(out, "DNSSEC", Some(state.to_string()));
+
+    if let Some(ds_data) = dnssec.get("dsData").and_then(Value::as_array) {
+        for ds in ds_data {
+            let key_tag = ds.get("keyTag").and_then(Value::as_u64);
+            let algorithm = ds.get("algorithm").and_then(Value::as_u64);
+            let digest_type = ds.get("digestType").and_then(Value::as_u64);
+            let digest = ds.get("digest").and_then(Value::as_str);
+            if let (Some(key_tag), Some(algorithm), Some(digest_type), Some(digest)) =
+                (key_tag, algorithm, digest_type, digest)
+            {
+                field(
+                    out,
+                    "DS Data",
+                    Some(format!("{key_tag} {algorithm} {digest_type} {digest}")),
+                );
             }
         }
     }
-
-    render_footer(&mut out, value);
-
-    out
+    if let Some(key_data) = dnssec.get("keyData").and_then(Value::as_array) {
+        for key in key_data {
+            let flags = key.get("flags").and_then(Value::as_u64);
+            let protocol = key.get("protocol").and_then(Value::as_u64);
+            let algorithm = key.get("algorithm").and_then(Value::as_u64);
+            let public_key = key.get("publicKey").and_then(Value::as_str);
+            if let (Some(flags), Some(protocol), Some(algorithm), Some(public_key)) =
+                (flags, protocol, algorithm, public_key)
+            {
+                field(
+                    out,
+                    "DNSKEY Data",
+                    Some(format!("{flags} {protocol} {algorithm} {public_key}")),
+                );
+            }
+        }
+    }
 }
 
 /// Renders a top-level RDAP nameserver object. WHOIS servers answer a host
@@ -714,64 +750,11 @@ fn render_entity(out: &mut String, entity: &serde_json::Value, inherited: Option
     };
 
     if is_registrar {
-        field(out, "Registrar", vcard(entity, "fn"));
-        field(
-            out,
-            "Registrar Handle",
-            entity
-                .get("handle")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string),
-        );
-        render_public_ids(out, entity, "Registrar");
-        for email in vcard_values(entity, "email") {
-            field(out, "Registrar Email", Some(email));
-        }
-        if let Some(address) = vcard_joined(entity, "adr") {
-            field(out, "Registrar Address", Some(address));
-        }
-        for phone in vcard_values(entity, "tel") {
-            field(
-                out,
-                "Registrar Phone",
-                Some(phone.trim_start_matches("tel:").to_string()),
-            );
-        }
-        if let Some(statuses) = entity.get("status").and_then(serde_json::Value::as_array) {
-            for status in statuses.iter().filter_map(serde_json::Value::as_str) {
-                field(out, "Registrar Status", Some(status.to_string()));
-            }
-        }
+        render_registrar(out, entity);
     } else if is_abuse {
-        for email in vcard_values(entity, "email") {
-            field(out, &format!("{label} Email"), Some(email));
-        }
-        for phone in vcard_values(entity, "tel") {
-            field(
-                out,
-                &format!("{label} Phone"),
-                Some(phone.trim_start_matches("tel:").to_string()),
-            );
-        }
+        render_abuse(out, entity, &label);
     } else {
-        field(out, &format!("{label} Name"), vcard(entity, "fn"));
-        field(out, &format!("{label} Organization"), vcard(entity, "org"));
-        for email in vcard_values(entity, "email") {
-            field(out, &format!("{label} Email"), Some(email));
-        }
-        for phone in vcard_values(entity, "tel") {
-            field(
-                out,
-                &format!("{label} Phone"),
-                Some(phone.trim_start_matches("tel:").to_string()),
-            );
-        }
-        if let Some(address) = vcard_joined(entity, "adr") {
-            field(out, &format!("{label} Address"), Some(address));
-        }
-        for url in vcard_values(entity, "url") {
-            field(out, &format!("{label} URL"), Some(url));
-        }
+        render_contact(out, entity, &label);
     }
 
     if let Some(remarks) = entity.get("remarks").and_then(serde_json::Value::as_array) {
@@ -803,6 +786,74 @@ fn render_entity(out: &mut String, entity: &serde_json::Value, inherited: Option
         for child in children {
             render_entity(out, child, context);
         }
+    }
+}
+
+/// Renders the fields specific to a registrar entity.
+fn render_registrar(out: &mut String, entity: &serde_json::Value) {
+    field(out, "Registrar", vcard(entity, "fn"));
+    field(
+        out,
+        "Registrar Handle",
+        entity
+            .get("handle")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+    );
+    render_public_ids(out, entity, "Registrar");
+    for email in vcard_values(entity, "email") {
+        field(out, "Registrar Email", Some(email));
+    }
+    if let Some(address) = vcard_joined(entity, "adr") {
+        field(out, "Registrar Address", Some(address));
+    }
+    for phone in vcard_values(entity, "tel") {
+        field(
+            out,
+            "Registrar Phone",
+            Some(phone.trim_start_matches("tel:").to_string()),
+        );
+    }
+    if let Some(statuses) = entity.get("status").and_then(serde_json::Value::as_array) {
+        for status in statuses.iter().filter_map(serde_json::Value::as_str) {
+            field(out, "Registrar Status", Some(status.to_string()));
+        }
+    }
+}
+
+/// Renders the contact details of an abuse entity.
+fn render_abuse(out: &mut String, entity: &serde_json::Value, label: &str) {
+    for email in vcard_values(entity, "email") {
+        field(out, &format!("{label} Email"), Some(email));
+    }
+    for phone in vcard_values(entity, "tel") {
+        field(
+            out,
+            &format!("{label} Phone"),
+            Some(phone.trim_start_matches("tel:").to_string()),
+        );
+    }
+}
+
+/// Renders a registrant, admin, tech or generic contact entity.
+fn render_contact(out: &mut String, entity: &serde_json::Value, label: &str) {
+    field(out, &format!("{label} Name"), vcard(entity, "fn"));
+    field(out, &format!("{label} Organization"), vcard(entity, "org"));
+    for email in vcard_values(entity, "email") {
+        field(out, &format!("{label} Email"), Some(email));
+    }
+    for phone in vcard_values(entity, "tel") {
+        field(
+            out,
+            &format!("{label} Phone"),
+            Some(phone.trim_start_matches("tel:").to_string()),
+        );
+    }
+    if let Some(address) = vcard_joined(entity, "adr") {
+        field(out, &format!("{label} Address"), Some(address));
+    }
+    for url in vcard_values(entity, "url") {
+        field(out, &format!("{label} URL"), Some(url));
     }
 }
 
@@ -971,6 +1022,13 @@ fn redacted_name(item: &serde_json::Value) -> String {
     }
 }
 
+fn write_stderr(body: &[u8]) {
+    let stderr = std::io::stderr();
+    let mut handle = stderr.lock();
+    let _ = handle.write_all(body);
+    let _ = handle.flush();
+}
+
 fn write_stdout(body: &[u8]) {
     let stdout = std::io::stdout();
     let mut handle = stdout.lock();
@@ -985,10 +1043,10 @@ fn percent_encode(input: &[u8]) -> String {
     let mut out = String::with_capacity(input.len());
     for &byte in input {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(byte as char);
+            out.push(char::from(byte));
         } else {
             out.push('%');
-            out.push_str(&format!("{byte:02X}"));
+            write!(out, "{byte:02X}").expect("write to String");
         }
     }
     out

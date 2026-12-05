@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for the `getopt_long` wrapper.
 use std::ffi::{OsStr, OsString};
 use whois::getopt::*;
+
+/// Converts a short-option byte to the i32 code `getopt_long` returns.
+#[expect(
+    clippy::as_conversions,
+    reason = "u8 to i32 is infallible, but From is not const-callable on the 1.85 MSRV"
+)]
+const fn opt_code(code: u8) -> i32 {
+    code as i32
+}
 
 const LONG: &[OptDef] = &[
     OptDef {
@@ -11,7 +21,7 @@ const LONG: &[OptDef] = &[
     OptDef {
         name: "server",
         has_arg: HasArg::Required,
-        val: 'h' as i32,
+        val: opt_code(b'h'),
     },
     OptDef {
         name: "version",
@@ -27,11 +37,11 @@ fn os(v: &[&str]) -> Vec<OsString> {
 #[test]
 fn short_and_long_with_argument() {
     let (opts, rest) = parse(
-        os(&["whois", "-h", "example.net", "--verbose", "foo"]),
+        &os(&["whois", "-h", "example.net", "--verbose", "foo"]),
         "h:v",
         LONG,
     );
-    assert_eq!(opts[0].code, 'h' as i32);
+    assert_eq!(opts[0].code, opt_code(b'h'));
     assert_eq!(opts[1].code, 2);
     assert_eq!(rest, os(&["foo"]));
 }
@@ -39,7 +49,7 @@ fn short_and_long_with_argument() {
 #[test]
 fn long_equals_and_abbreviation() {
     let (opts, _) = parse(
-        os(&["whois", "--server=whois.example", "--verb"]),
+        &os(&["whois", "--server=whois.example", "--verb"]),
         "h:v",
         LONG,
     );
@@ -49,7 +59,7 @@ fn long_equals_and_abbreviation() {
 
 #[test]
 fn permutation_and_double_dash() {
-    let (opts, rest) = parse(os(&["whois", "foo", "--", "--verbose"]), "h:v", LONG);
+    let (opts, rest) = parse(&os(&["whois", "foo", "--", "--verbose"]), "h:v", LONG);
     assert!(opts.is_empty());
     assert_eq!(rest, os(&["foo", "--verbose"]));
 }

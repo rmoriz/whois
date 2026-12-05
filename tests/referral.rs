@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for referral detection.
 use whois::whois::referral::*;
 
 #[test]

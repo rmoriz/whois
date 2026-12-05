@@ -2,15 +2,26 @@
 //! Port of the referral-detection handlers. Their `static` state lives in
 //! [`ReferralTracker`] so it survives recursive queries like in the C client.
 
+/// Which server-specific referral handler a response is scanned with.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "mirrors the C handler table and is constructed by the query orchestration and tests"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HandlerKind {
+    /// APNIC's `Transferred to the ...` paragraphs.
     Apnic,
+    /// ARIN's `ReferralServer:` line.
     Arin,
+    /// IANA's `refer:` line.
     Iana,
+    /// Verisign's domain/nameserver interface.
     Verisign,
+    /// Registrar referrals from a recursive registry.
     Recursive,
 }
 
+/// Selects the handler for a host, if the C client has one for it.
 pub fn handler_for_host(host: &[u8]) -> Option<HandlerKind> {
     match host {
         b"whois.apnic.net" => Some(HandlerKind::Apnic),
@@ -36,6 +47,7 @@ struct VerisignState {
     state: u8,
 }
 
+/// Per-handler state that the C client keeps in function-level statics.
 #[derive(Debug, Default)]
 pub struct ReferralTracker {
     apnic: ApnicState,
@@ -44,10 +56,12 @@ pub struct ReferralTracker {
 }
 
 impl ReferralTracker {
+    /// Creates an empty tracker.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Starts scanning one response.
     pub fn scan(&mut self, kind: Option<HandlerKind>) -> ReferralScan<'_> {
         ReferralScan {
             tracker: self,
@@ -57,6 +71,8 @@ impl ReferralTracker {
     }
 }
 
+/// A scan in progress over one server response.
+#[derive(Debug)]
 pub struct ReferralScan<'a> {
     tracker: &'a mut ReferralTracker,
     kind: Option<HandlerKind>,
@@ -64,16 +80,17 @@ pub struct ReferralScan<'a> {
 }
 
 impl ReferralScan<'_> {
+    /// Feeds one response line to the active handler.
     pub fn feed(&mut self, line: &[u8]) {
         match self.kind {
             Some(HandlerKind::Apnic) => apnic_feed(&mut self.tracker.apnic, line, &mut self.found),
             Some(HandlerKind::Arin) => arin_feed(line, &mut self.found),
             Some(HandlerKind::Iana) => iana_feed(line, &mut self.found),
             Some(HandlerKind::Verisign) => {
-                verisign_feed(&mut self.tracker.verisign, line, &mut self.found)
+                verisign_feed(&mut self.tracker.verisign, line, &mut self.found);
             }
             Some(HandlerKind::Recursive) => {
-                recursive_feed(&mut self.tracker.recursive, line, &mut self.found)
+                recursive_feed(&mut self.tracker.recursive, line, &mut self.found);
             }
             None => {}
         }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for the mkpasswd method table and salt construction.
 use whois::mkpasswd::methods::*;
 
 #[test]

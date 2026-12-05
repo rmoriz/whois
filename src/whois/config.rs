@@ -17,6 +17,11 @@ pub fn match_config_file(query: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Testable core: returns `Ok(None)` for no match and `Err` for parse errors.
+///
+/// # Errors
+///
+/// Returns a message when the file cannot be read, a line has the wrong number
+/// of fields, or a pattern is not a valid POSIX extended regular expression.
 pub fn match_query_in(path: &Path, query: &[u8]) -> Result<Option<Vec<u8>>, String> {
     let mut file = match File::open(path) {
         Ok(file) => file,
@@ -107,15 +112,31 @@ fn regex_matches(pattern: &[u8], query: &[u8]) -> Result<bool, String> {
     let query_c =
         CString::new(query).map_err(|_| "Cannot match a query containing NUL".to_string())?;
 
+    // SAFETY: `regex_t` is a POD C struct and the zero bit pattern is the
+    // documented pre-regcomp state; `regcomp` initializes it below.
     let mut regex: libc::regex_t = unsafe { std::mem::zeroed() };
     let flags = libc::REG_EXTENDED | libc::REG_ICASE | libc::REG_NOSUB;
-    let compiled = unsafe { libc::regcomp(&mut regex, pattern_c.as_ptr(), flags) };
+    // SAFETY: `regex` is a live out-parameter and `pattern_c` is a live
+    // NUL-terminated CString.
+    let compiled = unsafe { libc::regcomp(&raw mut regex, pattern_c.as_ptr(), flags) };
     if compiled != 0 {
-        let mut message = [0 as libc::c_char; 1024];
+        let mut message = [0; 1024];
+        // SAFETY: `regex` holds a failed-but-initialized pattern, the message
+        // buffer is live, and `regerror` only writes into it.
         unsafe {
-            libc::regerror(compiled, &regex, message.as_mut_ptr(), message.len());
-            libc::regfree(&mut regex);
+            libc::regerror(
+                compiled,
+                &raw const regex,
+                message.as_mut_ptr(),
+                message.len(),
+            );
         }
+        // SAFETY: `regex` was initialized by the failed regcomp and is freed
+        // exactly once.
+        unsafe {
+            libc::regfree(&raw mut regex);
+        }
+        // SAFETY: regerror NUL-terminates `message` on success.
         let message = unsafe { CStr::from_ptr(message.as_ptr()) };
         return Err(format!(
             "Invalid regular expression '{pattern_text}': {}",
@@ -123,19 +144,36 @@ fn regex_matches(pattern: &[u8], query: &[u8]) -> Result<bool, String> {
         ));
     }
 
-    let result = unsafe { libc::regexec(&regex, query_c.as_ptr(), 0, std::ptr::null_mut(), 0) };
+    // SAFETY: `regex` is a compiled pattern and `query_c` a live CString.
+    let result = unsafe {
+        libc::regexec(
+            &raw const regex,
+            query_c.as_ptr(),
+            0,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    // SAFETY: the compiled pattern is released exactly once.
     unsafe {
-        libc::regfree(&mut regex);
+        libc::regfree(&raw mut regex);
     }
     if result == 0 {
         Ok(true)
     } else if result == libc::REG_NOMATCH {
         Ok(false)
     } else {
-        let mut message = [0 as libc::c_char; 1024];
+        let mut message = [0; 1024];
+        // SAFETY: `regex` is still the compiled pattern and the buffer is live.
         unsafe {
-            libc::regerror(result, &regex, message.as_mut_ptr(), message.len());
+            libc::regerror(
+                result,
+                &raw const regex,
+                message.as_mut_ptr(),
+                message.len(),
+            );
         }
+        // SAFETY: regerror NUL-terminates `message` on success.
         let message = unsafe { CStr::from_ptr(message.as_ptr()) };
         Err(format!("regexec: {}", message.to_string_lossy()))
     }

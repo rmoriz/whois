@@ -113,3 +113,8 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 module_inception = "allow"               # a leaf module named after its main item is fine
 enum_glob_use = "allow"                  # use Enum::* inside a function that matches on it
+
+[lints.cargo]
+# `idna` is only used when build.rs cannot find libidn2 and `pure-idn` is on;
+# that cfg is invisible to Cargo's dependency analysis.
+unused_dependencies = "allow"

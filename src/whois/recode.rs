@@ -23,11 +23,19 @@ extern "C" {
     fn iconv_close(cd: *mut c_void) -> c_int;
 }
 
+/// An open `iconv` conversion descriptor.
+#[derive(Debug)]
 pub struct Recoder {
     handle: *mut c_void,
 }
 
 impl Recoder {
+    /// Opens a conversion from `input_charset` to `output_charset`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the OS error from `iconv_open`, or [`io::ErrorKind::InvalidInput`]
+    /// when a charset name contains a NUL byte.
     pub fn open(output_charset: &str, input_charset: &str) -> io::Result<Self> {
         let output = CString::new(output_charset).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "output charset contains NUL")
@@ -35,8 +43,10 @@ impl Recoder {
         let input = CString::new(input_charset).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "input charset contains NUL")
         })?;
+        // SAFETY: both pointers come from live CString values and stay valid
+        // for the duration of the call.
         let handle = unsafe { iconv_open(output.as_ptr(), input.as_ptr()) };
-        if handle as usize == usize::MAX {
+        if handle.addr() == usize::MAX {
             Err(io::Error::last_os_error())
         } else {
             Ok(Self { handle })
@@ -55,18 +65,21 @@ impl Recoder {
         let mut used = 0usize;
 
         loop {
-            let mut in_ptr = input[in_pos..].as_ptr() as *mut c_char;
+            let mut in_ptr = input[in_pos..].as_ptr().cast_mut().cast::<c_char>();
             let mut in_left = input.len() - in_pos;
-            let mut out_ptr = output[used..].as_mut_ptr() as *mut c_char;
+            let mut out_ptr = output[used..].as_mut_ptr().cast::<c_char>();
             let mut out_left = out_size - used - 1;
 
+            // SAFETY: both buffers are live, `in_left`/`out_left` describe the
+            // remaining space, and iconv updates the pointers and counts. The
+            // descriptor was opened by `open` and is not copied.
             let result = unsafe {
                 iconv(
                     self.handle,
-                    &mut in_ptr,
-                    &mut in_left,
-                    &mut out_ptr,
-                    &mut out_left,
+                    &raw mut in_ptr,
+                    &raw mut in_left,
+                    &raw mut out_ptr,
+                    &raw mut out_left,
                 )
             };
             let consumed = (input.len() - in_pos) - in_left;
@@ -111,7 +124,8 @@ impl Recoder {
 
 impl Drop for Recoder {
     fn drop(&mut self) {
-        if !self.handle.is_null() && self.handle as usize != usize::MAX {
+        if !self.handle.is_null() && self.handle.addr() != usize::MAX {
+            // SAFETY: the descriptor came from iconv_open and is closed once.
             unsafe {
                 iconv_close(self.handle);
             }

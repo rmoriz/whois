@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-use whois::whois::{ipmath::*, text::*};
+//! Tests for the text predicates and IP math helpers.
+use whois::whois::{
+    ipmath::*,
+    text::{endstrcaseeq, in_domain, is_asn, is_asn_spaced},
+};
 
 #[test]
 fn asn_forms() {
-    assert!(is_asn(b"AS123", true, None));
-    assert!(is_asn(b"as 123", true, None));
-    assert!(is_asn(b"AS1:", false, Some(&b":"[..])));
-    assert!(!is_asn(b"AS", true, None));
-    assert!(!is_asn(b"AS1234567", true, None));
+    assert!(is_asn_spaced(b"AS123", None));
+    assert!(is_asn_spaced(b"as 123", None));
+    assert!(is_asn(b"AS1:", Some(&b":"[..])));
+    assert!(!is_asn_spaced(b"AS", None));
+    assert!(!is_asn_spaced(b"AS1234567", None));
 }
 
 #[test]
@@ -20,8 +24,8 @@ fn domain_suffixes() {
 
 #[test]
 fn ipv4_scanning_matches_sscanf() {
-    assert_eq!(myinet_aton(b"1.2.3.4"), 0x01020304);
-    assert_eq!(myinet_aton(b"1.2.3.4/24"), 0x01020304);
+    assert_eq!(myinet_aton(b"1.2.3.4"), 0x0102_0304);
+    assert_eq!(myinet_aton(b"1.2.3.4/24"), 0x0102_0304);
     assert_eq!(myinet_aton(b"1.2.3.4x"), 0);
     assert_eq!(myinet_aton(b"0.0.0.0"), 0);
     assert_eq!(myinet_aton(b"256.1.1.1"), 0);

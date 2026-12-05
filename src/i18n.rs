@@ -37,6 +37,8 @@ fn catalogs() -> &'static HashMap<String, Catalog> {
 
 /// Calls `setlocale(LC_ALL, "")`, like the C program at startup.
 pub fn set_locale() {
+    // SAFETY: setlocale only reads the empty locale name, which is a valid
+    // NUL-terminated string, and may update process-global locale state.
     unsafe {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
     }
@@ -44,17 +46,19 @@ pub fn set_locale() {
 
 /// The character set of the current locale (`nl_langinfo(CODESET)`).
 pub fn codeset() -> String {
-    unsafe {
-        let ptr = libc::nl_langinfo(libc::CODESET);
-        if ptr.is_null() {
-            return "UTF-8".to_string();
-        }
-        CStr::from_ptr(ptr).to_string_lossy().into_owned()
+    // SAFETY: nl_langinfo has no preconditions and returns a static string.
+    let ptr = unsafe { libc::nl_langinfo(libc::CODESET) };
+    if ptr.is_null() {
+        return "UTF-8".to_string();
     }
+    // SAFETY: nl_langinfo returned a non-NULL NUL-terminated static string.
+    unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Translates `msgid` using the language selected by the environment.
-pub fn gettext<'a>(msgid: &'a str) -> Cow<'a, str> {
+pub fn gettext(msgid: &str) -> Cow<'_, str> {
     gettext_with_language(language_list().as_deref(), &base_locale(), msgid)
 }
 
@@ -249,49 +253,20 @@ fn parse_po(text: &str) -> Catalog {
             continue;
         }
         if let Some(rest) = keyword(line, "msgstr[") {
-            if let Some((_, entry)) = current.as_mut() {
-                if let Some(close) = rest.find(']') {
-                    if let Ok(idx) = rest[..close].trim().parse::<usize>() {
-                        if entry.msgstr.len() <= idx {
-                            entry.msgstr.resize(idx + 1, String::new());
-                        }
-                        entry.msgstr[idx] = quoted(&rest[close + 1..]).unwrap_or_default();
-                        last = LastField::Msgstr(idx);
-                    }
-                }
+            if let Some(field) = set_msgstr_index(&mut current, rest) {
+                last = field;
             }
             continue;
         }
         if let Some(rest) = keyword(line, "msgstr") {
-            if let Some((_, entry)) = current.as_mut() {
-                if entry.msgstr.is_empty() {
-                    entry.msgstr.push(quoted(rest).unwrap_or_default());
-                } else {
-                    entry.msgstr[0] = quoted(rest).unwrap_or_default();
-                }
-                last = LastField::Msgstr(0);
+            if let Some(field) = set_msgstr(&mut current, rest) {
+                last = field;
             }
             continue;
         }
         if line.starts_with('"') {
             if let Some(value) = quoted(line) {
-                if let Some(cur) = current.as_mut() {
-                    match last {
-                        LastField::Msgid => cur.0.push_str(&value),
-                        LastField::MsgidPlural => {
-                            if let Some(p) = cur.1.plural.as_mut() {
-                                p.push_str(&value);
-                            }
-                        }
-                        LastField::Msgstr(idx) => {
-                            if cur.1.msgstr.len() <= idx {
-                                cur.1.msgstr.resize(idx + 1, String::new());
-                            }
-                            cur.1.msgstr[idx].push_str(&value);
-                        }
-                        LastField::None => {}
-                    }
-                }
+                append_continuation(&mut current, last, &value);
             }
         }
     }
@@ -311,6 +286,51 @@ fn parse_po(text: &str) -> Catalog {
         catalog.entries.insert(msgid, entry);
     }
     catalog
+}
+
+/// Stores a `msgstr[N]` line and reports the field that continuations extend.
+fn set_msgstr_index(current: &mut Option<(String, Entry)>, rest: &str) -> Option<LastField> {
+    let (_, entry) = current.as_mut()?;
+    let close = rest.find(']')?;
+    let idx = rest[..close].trim().parse::<usize>().ok()?;
+    if entry.msgstr.len() <= idx {
+        entry.msgstr.resize(idx + 1, String::new());
+    }
+    entry.msgstr[idx] = quoted(&rest[close + 1..]).unwrap_or_default();
+    Some(LastField::Msgstr(idx))
+}
+
+/// Stores a `msgstr` line and reports the field that continuations extend.
+fn set_msgstr(current: &mut Option<(String, Entry)>, rest: &str) -> Option<LastField> {
+    let (_, entry) = current.as_mut()?;
+    if entry.msgstr.is_empty() {
+        entry.msgstr.push(quoted(rest).unwrap_or_default());
+    } else {
+        entry.msgstr[0] = quoted(rest).unwrap_or_default();
+    }
+    Some(LastField::Msgstr(0))
+}
+
+/// Appends a quoted continuation line to the field it follows.
+fn append_continuation(current: &mut Option<(String, Entry)>, last: LastField, value: &str) {
+    let Some(cur) = current.as_mut() else {
+        return;
+    };
+    match last {
+        LastField::Msgid => cur.0.push_str(value),
+        LastField::MsgidPlural => {
+            if let Some(plural) = cur.1.plural.as_mut() {
+                plural.push_str(value);
+            }
+        }
+        LastField::Msgstr(idx) => {
+            if cur.1.msgstr.len() <= idx {
+                cur.1.msgstr.resize(idx + 1, String::new());
+            }
+            cur.1.msgstr[idx].push_str(value);
+        }
+        LastField::None => {}
+    }
 }
 
 fn keyword<'a>(line: &'a str, kw: &str) -> Option<&'a str> {
@@ -358,8 +378,10 @@ fn unescape(raw: &str) -> String {
                     let mut value = 0u8;
                     let mut consumed = 0;
                     while consumed < 2 && i + 1 < bytes.len() {
-                        if let Some(d) = (bytes[i + 1] as char).to_digit(16) {
-                            value = value.wrapping_mul(16).wrapping_add(d as u8);
+                        if let Some(d) = char::from(bytes[i + 1]).to_digit(16) {
+                            value = value
+                                .wrapping_mul(16)
+                                .wrapping_add(u8::try_from(d).expect("hex digit"));
                             i += 1;
                             consumed += 1;
                         } else {
@@ -409,28 +431,21 @@ fn parse_plural_forms(forms: &str, catalog: &mut Catalog) {
 }
 
 fn plural_index(expr: &str, nplurals: u32, n: u64) -> usize {
+    let last = usize::try_from(nplurals.saturating_sub(1)).expect("plural count fits usize");
     if expr.is_empty() {
-        return if n == 1 {
-            0
-        } else {
-            1.min(nplurals.saturating_sub(1) as usize)
-        };
+        return if n == 1 { 0 } else { 1.min(last) };
     }
     let mut parser = ExprParser {
         bytes: expr.as_bytes(),
         pos: 0,
         failed: false,
     };
-    let value = parser.ternary(n as i64);
+    let value = parser.ternary(i64::try_from(n).unwrap_or(i64::MAX));
     parser.skip_ws();
     if parser.failed || parser.pos != parser.bytes.len() || value < 0 {
-        return if n == 1 {
-            0
-        } else {
-            1.min(nplurals.saturating_sub(1) as usize)
-        };
+        return if n == 1 { 0 } else { 1.min(last) };
     }
-    (value as usize).min(nplurals.saturating_sub(1) as usize)
+    usize::try_from(value).unwrap_or(usize::MAX).min(last)
 }
 
 struct ExprParser<'a> {
@@ -483,7 +498,7 @@ impl ExprParser<'_> {
         let mut value = self.and(n);
         while self.eat(b"||") {
             let rhs = self.and(n);
-            value = ((value != 0) || (rhs != 0)) as i64;
+            value = i64::from((value != 0) || (rhs != 0));
         }
         value
     }
@@ -492,7 +507,7 @@ impl ExprParser<'_> {
         let mut value = self.equality(n);
         while self.eat(b"&&") {
             let rhs = self.equality(n);
-            value = ((value != 0) && (rhs != 0)) as i64;
+            value = i64::from((value != 0) && (rhs != 0));
         }
         value
     }
@@ -501,9 +516,9 @@ impl ExprParser<'_> {
         let mut value = self.relational(n);
         loop {
             if self.eat(b"==") {
-                value = (value == self.relational(n)) as i64;
+                value = i64::from(value == self.relational(n));
             } else if self.eat(b"!=") {
-                value = (value != self.relational(n)) as i64;
+                value = i64::from(value != self.relational(n));
             } else {
                 return value;
             }
@@ -514,13 +529,13 @@ impl ExprParser<'_> {
         let mut value = self.additive(n);
         loop {
             if self.eat(b"<=") {
-                value = (value <= self.additive(n)) as i64;
+                value = i64::from(value <= self.additive(n));
             } else if self.eat(b">=") {
-                value = (value >= self.additive(n)) as i64;
+                value = i64::from(value >= self.additive(n));
             } else if self.eat(b"<") {
-                value = (value < self.additive(n)) as i64;
+                value = i64::from(value < self.additive(n));
             } else if self.eat(b">") {
-                value = (value > self.additive(n)) as i64;
+                value = i64::from(value > self.additive(n));
             } else {
                 return value;
             }
@@ -567,7 +582,7 @@ impl ExprParser<'_> {
 
     fn unary(&mut self, n: i64) -> i64 {
         if self.eat(b"!") {
-            return (self.unary(n) == 0) as i64;
+            return i64::from(self.unary(n) == 0);
         }
         if self.eat(b"-") {
             return -self.unary(n);

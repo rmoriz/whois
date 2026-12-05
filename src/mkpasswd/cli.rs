@@ -2,175 +2,101 @@
 //! `mkpasswd` command line and main flow.
 
 use std::ffi::{CStr, CString, OsString};
+use std::fmt::Write as _;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::crypt;
-use crate::getopt::{self, HasArg, OptDef};
+use crate::getopt::{self, HasArg, OptDef, ParsedOpt};
 use crate::i18n;
 use crate::mkpasswd::methods::{self, CryptMethod, SaltError};
 use crate::printf::{self, Arg};
 
 const BUG_ADDRESS: &str = "<md+whois@linux.it>";
 
+/// Converts a short-option byte to the `i32` code `getopt_long` returns.
+#[expect(
+    clippy::as_conversions,
+    reason = "u8 to i32 is infallible, but From is not const-callable on the 1.85 MSRV"
+)]
+const fn opt_code(code: u8) -> i32 {
+    code as i32
+}
+
 static LONGOPTS: &[OptDef] = &[
     OptDef {
         name: "method",
         has_arg: HasArg::Optional,
-        val: b'm' as i32,
+        val: opt_code(b'm'),
     },
     OptDef {
         name: "hash",
         has_arg: HasArg::Optional,
-        val: b'H' as i32,
+        val: opt_code(b'H'),
     },
     OptDef {
         name: "help",
         has_arg: HasArg::No,
-        val: b'h' as i32,
+        val: opt_code(b'h'),
     },
     OptDef {
         name: "password-fd",
         has_arg: HasArg::Required,
-        val: b'P' as i32,
+        val: opt_code(b'P'),
     },
     OptDef {
         name: "stdin",
         has_arg: HasArg::No,
-        val: b's' as i32,
+        val: opt_code(b's'),
     },
     OptDef {
         name: "salt",
         has_arg: HasArg::Required,
-        val: b'S' as i32,
+        val: opt_code(b'S'),
     },
     OptDef {
         name: "rounds",
         has_arg: HasArg::Required,
-        val: b'R' as i32,
+        val: opt_code(b'R'),
     },
     OptDef {
         name: "version",
         has_arg: HasArg::No,
-        val: b'V' as i32,
+        val: opt_code(b'V'),
     },
 ];
 
+/// Parsed option state, filled by [`handle_option`].
+#[derive(Default)]
+struct Settings {
+    rounds: u32,
+    password_fd: Option<i32>,
+    salt_arg: Option<Vec<u8>>,
+    prefix_override: Option<String>,
+    selected: Option<&'static CryptMethod>,
+    salt_given: bool,
+}
+
+/// Runs `mkpasswd` and returns the process exit status.
 pub fn run(argv: Vec<OsString>) -> i32 {
     let argv = getopt::merge_args(std::env::var_os("MKPASSWD_OPTIONS").as_deref(), argv);
-    let program = argv
-        .first()
-        .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "mkpasswd".to_string());
-    let (options, rest) = getopt::parse(argv, "hH:m:5P:R:sS:V", LONGOPTS);
+    let program = argv.first().map_or_else(
+        || "mkpasswd".to_string(),
+        |value| value.to_string_lossy().into_owned(),
+    );
+    let (options, rest) = getopt::parse(&argv, "hH:m:5P:R:sS:V", LONGOPTS);
 
-    let mut rounds: u32 = 0;
-    let mut password_fd: Option<i32> = None;
-    let mut salt_arg: Option<Vec<u8>> = None;
-    let mut prefix_override: Option<String> = None;
-    let mut selected: Option<&'static CryptMethod> = None;
-    let mut salt_given = false;
-
+    let mut settings = Settings::default();
     for option in options {
-        match option.code {
-            code if code == b'5' as i32 || code == b'm' as i32 || code == b'H' as i32 => {
-                let value = if code == b'5' as i32 {
-                    Some(OsString::from("md5crypt"))
-                } else {
-                    option.arg.clone()
-                };
-                match value {
-                    None => display_methods(),
-                    Some(value) => {
-                        let bytes = value.as_bytes();
-                        if bytes.eq_ignore_ascii_case(b"help") {
-                            display_methods();
-                        }
-                        if bytes.first() == Some(&b'$')
-                            && bytes.len() > 2
-                            && bytes.last() == Some(&b'$')
-                        {
-                            prefix_override = Some(String::from_utf8_lossy(bytes).into_owned());
-                            selected = None;
-                        } else {
-                            let Some(method) = methods::find(bytes) else {
-                                eprint!(
-                                    "{}",
-                                    printf::format(
-                                        &i18n::gettext("Invalid method '%s'.\n"),
-                                        &[Arg::Str(&String::from_utf8_lossy(bytes))]
-                                    )
-                                );
-                                return 1;
-                            };
-                            selected = Some(method);
-                            prefix_override = None;
-                        }
-                    }
-                }
-            }
-            code if code == b'P' as i32 => {
-                let Some(arg) = option.arg.as_ref() else {
-                    continue;
-                };
-                match parse_number(arg.as_bytes()) {
-                    Some(value) if value >= 0 && value <= i64::from(i32::MAX) => {
-                        password_fd = Some(value as i32);
-                    }
-                    _ => {
-                        eprint!(
-                            "{}",
-                            printf::format(
-                                &i18n::gettext("Invalid number '%s'.\n"),
-                                &[Arg::Str(&arg.to_string_lossy())]
-                            )
-                        );
-                        return 1;
-                    }
-                }
-            }
-            code if code == b'R' as i32 => {
-                let Some(arg) = option.arg.as_ref() else {
-                    continue;
-                };
-                match parse_number(arg.as_bytes()) {
-                    Some(value) if value >= 0 => rounds = value as u32,
-                    _ => {
-                        eprint!(
-                            "{}",
-                            printf::format(
-                                &i18n::gettext("Invalid number '%s'.\n"),
-                                &[Arg::Str(&arg.to_string_lossy())]
-                            )
-                        );
-                        return 1;
-                    }
-                }
-            }
-            code if code == b's' as i32 => password_fd = Some(0),
-            code if code == b'S' as i32 => {
-                salt_arg = option.arg.as_ref().map(|arg| arg.as_bytes().to_vec());
-                salt_given = true;
-            }
-            code if code == b'V' as i32 => display_version(),
-            code if code == b'h' as i32 => display_help(0),
-            _ => {
-                eprint!(
-                    "{}",
-                    printf::format(
-                        &i18n::gettext("Try '%s --help' for more information.\n"),
-                        &[Arg::Str(&program)]
-                    )
-                );
-                return 1;
-            }
+        if let Some(code) = handle_option(&mut settings, &option, &program) {
+            return code;
         }
     }
 
     let mut password: Option<Vec<u8>> = None;
     let mut positional_salt: Option<Vec<u8>> = None;
     match rest.len() {
-        2 if !salt_given => {
+        2 if !settings.salt_given => {
             password = Some(rest[0].as_bytes().to_vec());
             positional_salt = Some(rest[1].as_bytes().to_vec());
         }
@@ -178,47 +104,21 @@ pub fn run(argv: Vec<OsString>) -> i32 {
         0 => {}
         _ => display_help(1),
     }
-    if !salt_given {
-        salt_arg = positional_salt;
+    if !settings.salt_given {
+        settings.salt_arg = positional_salt;
     }
 
-    let method = selected.unwrap_or_else(|| &methods::all()[0]);
-    let effective_prefix = prefix_override.as_deref().or(method.prefix);
-
-    let generate = salt_arg.as_deref().is_none_or(|salt| salt.is_empty());
-    let salt = if generate {
-        let mut entropy = [0u8; 64];
-        methods::fill_entropy(&mut entropy);
-        let gen_rounds = if method.rounds == methods::RoundsKind::Log2 {
-            rounds.max(5)
-        } else {
-            rounds
-        };
-        match crypt::gensalt(effective_prefix, gen_rounds, &entropy) {
-            Some(salt) => salt,
-            None => {
-                match methods::build_salt(method, prefix_override.as_deref(), rounds, None, None) {
-                    Ok(salt) => salt,
-                    Err(error) => salt_error(error),
-                }
-            }
-        }
-    } else {
-        match methods::build_salt(
-            method,
-            prefix_override.as_deref(),
-            rounds,
-            salt_arg.as_deref(),
-            None,
-        ) {
-            Ok(salt) => salt,
-            Err(error) => salt_error(error),
-        }
-    };
+    let method = settings.selected.unwrap_or_else(|| &methods::all()[0]);
+    let salt = make_salt(
+        method,
+        settings.prefix_override.as_deref(),
+        settings.rounds,
+        settings.salt_arg.as_deref(),
+    );
 
     let password = match password {
         Some(password) => password,
-        None => match password_fd {
+        None => match settings.password_fd {
             Some(fd) => read_password_fd(fd),
             None => read_password_tty(),
         },
@@ -228,7 +128,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
         crypt_failed();
     };
     if !result.starts_with(&salt) {
-        eprint!("{}", i18n::gettext("Method not supported by crypt(3).\n"));
+        print_stderr(i18n::gettext("Method not supported by crypt(3).\n").as_bytes());
         return 2;
     }
 
@@ -237,6 +137,147 @@ pub fn run(argv: Vec<OsString>) -> i32 {
     let _ = writeln!(handle, "{result}");
     let _ = handle.flush();
     0
+}
+
+/// Builds the salt, generating entropy unless the user supplied one.
+fn make_salt(
+    method: &CryptMethod,
+    prefix_override: Option<&str>,
+    rounds: u32,
+    salt_arg: Option<&[u8]>,
+) -> String {
+    let generate = salt_arg.is_none_or(<[u8]>::is_empty);
+    if generate {
+        let mut entropy = [0u8; 64];
+        methods::fill_entropy(&mut entropy);
+        let gen_rounds = if method.rounds == methods::RoundsKind::Log2 {
+            rounds.max(5)
+        } else {
+            rounds
+        };
+        if let Some(salt) = crypt::gensalt(prefix_override.or(method.prefix), gen_rounds, &entropy)
+        {
+            return salt;
+        }
+    }
+    let salt_arg = if generate { None } else { salt_arg };
+    match methods::build_salt(method, prefix_override, rounds, salt_arg, None) {
+        Ok(salt) => salt,
+        Err(error) => salt_error(error),
+    }
+}
+
+/// Applies one parsed option. Returns an exit code for invalid input.
+fn handle_option(settings: &mut Settings, option: &ParsedOpt, program: &str) -> Option<i32> {
+    let code = option.code;
+    if code == opt_code(b'5') || code == opt_code(b'm') || code == opt_code(b'H') {
+        return handle_method(settings, option, code);
+    }
+    if code == opt_code(b'P') {
+        return handle_password_fd(settings, option);
+    }
+    if code == opt_code(b'R') {
+        return handle_rounds(settings, option);
+    }
+    if code == opt_code(b's') {
+        settings.password_fd = Some(0);
+    } else if code == opt_code(b'S') {
+        settings.salt_arg = option.arg.as_ref().map(|arg| arg.as_bytes().to_vec());
+        settings.salt_given = true;
+    } else if code == opt_code(b'V') {
+        display_version();
+    } else if code == opt_code(b'h') {
+        display_help(0);
+    } else {
+        print_stderr(
+            printf::format(
+                &i18n::gettext("Try '%s --help' for more information.\n"),
+                &[Arg::Str(program)],
+            )
+            .as_bytes(),
+        );
+        return Some(1);
+    }
+    None
+}
+
+fn handle_method(settings: &mut Settings, option: &ParsedOpt, code: i32) -> Option<i32> {
+    let value = if code == opt_code(b'5') {
+        Some(OsString::from("md5crypt"))
+    } else {
+        option.arg.clone()
+    };
+    let Some(value) = value else {
+        display_methods();
+    };
+    let bytes = value.as_bytes();
+    if bytes.eq_ignore_ascii_case(b"help") {
+        display_methods();
+    }
+    if bytes.first() == Some(&b'$') && bytes.len() > 2 && bytes.last() == Some(&b'$') {
+        settings.prefix_override = Some(String::from_utf8_lossy(bytes).into_owned());
+        settings.selected = None;
+        return None;
+    }
+    let Some(method) = methods::find(bytes) else {
+        print_stderr(
+            printf::format(
+                &i18n::gettext("Invalid method '%s'.\n"),
+                &[Arg::Str(&String::from_utf8_lossy(bytes))],
+            )
+            .as_bytes(),
+        );
+        return Some(1);
+    };
+    settings.selected = Some(method);
+    settings.prefix_override = None;
+    None
+}
+
+fn handle_password_fd(settings: &mut Settings, option: &ParsedOpt) -> Option<i32> {
+    let arg = option.arg.as_ref()?;
+    match parse_number(arg.as_bytes()) {
+        Some(value) if (0..=i64::from(i32::MAX)).contains(&value) => {
+            settings.password_fd = Some(i32::try_from(value).expect("checked i32 range"));
+            None
+        }
+        _ => {
+            print_invalid_number(arg);
+            Some(1)
+        }
+    }
+}
+
+fn handle_rounds(settings: &mut Settings, option: &ParsedOpt) -> Option<i32> {
+    let arg = option.arg.as_ref()?;
+    match parse_number(arg.as_bytes()) {
+        Some(value) if value >= 0 => {
+            settings.rounds = u32::try_from(value & i64::from(u32::MAX)).expect("masked to u32");
+            None
+        }
+        _ => {
+            print_invalid_number(arg);
+            Some(1)
+        }
+    }
+}
+
+fn print_invalid_number(arg: &OsString) {
+    print_stderr(
+        printf::format(
+            &i18n::gettext("Invalid number '%s'.\n"),
+            &[Arg::Str(&arg.to_string_lossy())],
+        )
+        .as_bytes(),
+    );
+}
+
+/// Writes bytes to stderr.
+fn print_stderr(bytes: &[u8]) {
+    let stderr = std::io::stderr();
+    let mut handle = stderr.lock();
+    let _ = handle.write_all(bytes);
+    let _ = handle.flush();
 }
 
 fn parse_number(bytes: &[u8]) -> Option<i64> {
@@ -250,13 +291,15 @@ fn parse_number(bytes: &[u8]) -> Option<i64> {
 }
 
 fn read_password_fd(fd: i32) -> Vec<u8> {
+    // SAFETY: isatty only inspects the descriptor number.
     if unsafe { libc::isatty(fd) } == 1 {
-        eprint!("{}", i18n::gettext("Password: "));
-        let _ = std::io::stderr().flush();
+        print_stderr(i18n::gettext("Password: ").as_bytes());
     }
     let mut password = Vec::new();
     let mut byte = [0u8; 1];
     loop {
+        // SAFETY: `byte` is a live one-byte buffer and `fd` is the caller's
+        // open descriptor.
         let read = unsafe { libc::read(fd, byte.as_mut_ptr().cast(), 1) };
         if read < 0 {
             let error = std::io::Error::last_os_error();
@@ -282,10 +325,12 @@ fn read_password_tty() -> Vec<u8> {
     }
     let prompt_text = i18n::gettext("Password: ");
     let prompt = CString::new(prompt_text.as_bytes()).expect("prompt");
+    // SAFETY: the prompt is a live NUL-terminated CString.
     let pointer = unsafe { getpass(prompt.as_ptr()) };
     if pointer.is_null() {
         crate::error::err_sys("getpass");
     }
+    // SAFETY: getpass returned a non-NULL NUL-terminated password buffer.
     unsafe { CStr::from_ptr(pointer) }.to_bytes().to_vec()
 }
 
@@ -296,41 +341,41 @@ fn salt_error(error: SaltError) -> ! {
                 let message = i18n::ngettext(
                     "Wrong salt length: %d byte when %d expected.\n",
                     "Wrong salt length: %d bytes when %d expected.\n",
-                    actual as u64,
+                    u64::try_from(actual).expect("usize fits u64"),
                 );
-                eprint!(
-                    "{}",
+                print_stderr(
                     printf::format(
                         &message,
-                        &[Arg::Int(actual as i64), Arg::UInt(u64::from(max))]
+                        &[
+                            Arg::Int(i64::try_from(actual).expect("usize fits i64")),
+                            Arg::UInt(u64::from(max)),
+                        ],
                     )
+                    .as_bytes(),
                 );
             } else {
                 let message = i18n::ngettext(
                     "Wrong salt length: %d byte when %d <= n <= %d expected.\n",
                     "Wrong salt length: %d bytes when %d <= n <= %d expected.\n",
-                    actual as u64,
+                    u64::try_from(actual).expect("usize fits u64"),
                 );
-                eprint!(
-                    "{}",
+                print_stderr(
                     printf::format(
                         &message,
                         &[
-                            Arg::Int(actual as i64),
+                            Arg::Int(i64::try_from(actual).expect("usize fits i64")),
                             Arg::UInt(u64::from(min)),
-                            Arg::UInt(u64::from(max))
-                        ]
+                            Arg::UInt(u64::from(max)),
+                        ],
                     )
+                    .as_bytes(),
                 );
             }
         }
         SaltError::IllegalChar(character) => {
             let message = i18n::gettext("Illegal salt character '%c'.\n");
             let bytes = printf::format_bytes(&message, &[Arg::Byte(character)]);
-            let stderr = std::io::stderr();
-            let mut handle = stderr.lock();
-            let _ = handle.write_all(&bytes);
-            let _ = handle.flush();
+            print_stderr(&bytes);
         }
     }
     std::process::exit(1);
@@ -341,7 +386,7 @@ fn crypt_failed() -> ! {
     crate::error::err_sys("crypt");
     #[cfg(not(target_os = "linux"))]
     {
-        eprintln!("crypt failed.");
+        print_stderr(b"crypt failed.\n");
         std::process::exit(2);
     }
 }
@@ -375,7 +420,7 @@ fn display_methods() -> ! {
     let mut text = i18n::gettext("Available methods:\n").into_owned();
     for method in methods::all() {
         if let Some(description) = method.desc {
-            text.push_str(&format!("{:<15} {}\n", method.name, description));
+            writeln!(text, "{:<15} {}", method.name, description).expect("write method list");
         }
     }
     write_and_exit(text.as_bytes(), 0);

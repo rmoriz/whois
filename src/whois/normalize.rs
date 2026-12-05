@@ -3,15 +3,28 @@
 
 use crate::idn;
 
+/// Whether labels IDNA rejects may fall back to Punycode compatibility emoji.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the two modes are complete and are constructed at the CLI boundary and in tests"
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmojiFallback {
+    /// Strict IDNA only, the default.
+    Off,
+    /// Punycode compatibility emoji, enabled by `--emoji`.
+    On,
+}
+
 /// Removes trailing dots/blanks and converts the last token to punycode.
 pub fn normalize_domain(domain: &[u8]) -> Vec<u8> {
-    normalize_domain_with(domain, false)
+    normalize_domain_with(domain, EmojiFallback::Off)
 }
 
 /// Like [`normalize_domain`], optionally enabling the emoji fallback.
-pub fn normalize_domain_with(domain: &[u8], emoji: bool) -> Vec<u8> {
+pub fn normalize_domain_with(domain: &[u8], emoji: EmojiFallback) -> Vec<u8> {
     let mut result = domain.to_vec();
-    while result.len() > 1 && matches!(result.last(), Some(b'.') | Some(b' ') | Some(b'\t')) {
+    while result.len() > 1 && matches!(result.last(), Some(b'.' | b' ' | b'\t')) {
         result.pop();
     }
 
@@ -32,11 +45,10 @@ pub fn normalize_domain_with(domain: &[u8], emoji: bool) -> Vec<u8> {
     convert(&result, emoji).unwrap_or(result)
 }
 
-fn convert(domain: &[u8], emoji: bool) -> Option<Vec<u8>> {
-    if emoji {
-        idn::to_ascii_emoji(domain)
-    } else {
-        idn::to_ascii(domain)
+fn convert(domain: &[u8], emoji: EmojiFallback) -> Option<Vec<u8>> {
+    match emoji {
+        EmojiFallback::On => idn::to_ascii_emoji(domain),
+        EmojiFallback::Off => idn::to_ascii(domain),
     }
 }
 

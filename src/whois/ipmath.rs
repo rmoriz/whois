@@ -18,8 +18,7 @@ impl<'a> Scan<'a> {
         while self
             .bytes
             .get(self.pos)
-            .map(|b| b.is_ascii_whitespace())
-            .unwrap_or(false)
+            .is_some_and(u8::is_ascii_whitespace)
         {
             self.pos += 1;
         }
@@ -53,7 +52,7 @@ impl<'a> Scan<'a> {
             }
             value = value
                 .saturating_mul(10)
-                .saturating_add((byte - b'0') as i64);
+                .saturating_add(i64::from(byte - b'0'));
             self.pos += 1;
         }
         if self.pos == start {
@@ -83,9 +82,9 @@ impl<'a> Scan<'a> {
         let mut value: u32 = 0;
         while let Some(&byte) = self.bytes.get(self.pos) {
             let digit = match byte {
-                b'0'..=b'9' => (byte - b'0') as u32,
-                b'a'..=b'f' => (byte - b'a' + 10) as u32,
-                b'A'..=b'F' => (byte - b'A' + 10) as u32,
+                b'0'..=b'9' => u32::from(byte - b'0'),
+                b'a'..=b'f' => u32::from(byte - b'a' + 10),
+                b'A'..=b'F' => u32::from(byte - b'A' + 10),
                 _ => break,
             };
             value = value.wrapping_mul(16).wrapping_add(digit);
@@ -144,10 +143,12 @@ pub fn myinet_aton(s: &[u8]) -> u32 {
         return 0;
     }
 
-    ((parts[0] as u32) << 24)
-        + ((parts[1] as u32) << 16)
-        + ((parts[2] as u32) << 8)
-        + parts[3] as u32
+    (octet(parts[0]) << 24) + (octet(parts[1]) << 16) + (octet(parts[2]) << 8) + octet(parts[3])
+}
+
+/// Converts a validated `sscanf` octet to `u32`.
+fn octet(part: i64) -> u32 {
+    u32::try_from(part).expect("octet was validated to 0..=255")
 }
 
 fn dotted(a: u32, b: u32) -> Vec<u8> {

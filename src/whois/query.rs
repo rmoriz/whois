@@ -24,25 +24,36 @@ use crate::whois::target::{self, CharsetSpec, ServerTarget};
 const DEFAULT_SERVER: &str = "whois.arin.net";
 const IANA_SERVER: &[u8] = b"whois.iana.org";
 
+/// Where a query goes and how it is formatted.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the constructors and tests match the full set of query targets"
+)]
 #[derive(Debug)]
 pub enum QueryTarget {
+    /// A server target decoded from the upstream tables.
     Encoded(ServerTarget),
+    /// An explicit host and optional port.
     Host {
+        /// Host name or address.
         host: Vec<u8>,
+        /// Port from `-p` or from an embedded `host:port`.
         port: Option<Vec<u8>>,
     },
 }
 
+/// Runs the client from `std::env::args_os` and returns the exit status.
 pub fn run_from_env() -> i32 {
     i18n::set_locale();
     let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let cli = cli::parse_from(argv);
-    run(cli)
+    run(&cli)
 }
 
-pub fn run(cli: Cli) -> i32 {
+/// Runs one query for the parsed command line and returns the exit status.
+pub fn run(cli: &Cli) -> i32 {
     net::install_signal_handlers();
-    let mut session = Session::new(&cli);
+    let mut session = Session::new(cli);
     let query = cli.query.clone();
     let flags = &cli.flags;
 
@@ -53,21 +64,26 @@ pub fn run(cli: Cli) -> i32 {
     };
 
     match select_rdap(
-        &cli,
+        cli,
         &query,
-        config_match.is_some(),
+        config_match.as_deref(),
         target::rdap_defaults(),
         target::rdap_bootstrap(),
     ) {
-        Some(Some(base)) => {
-            return rdap::run(&base, &query, cli.verbose, cli.raw_json, cli.no_recursion)
+        RdapSelection::Base(base) => {
+            let options = rdap::Options {
+                verbose: cli.verbose,
+                raw_json: cli.raw_json,
+                no_recursion: cli.no_recursion,
+            };
+            return rdap::run(&base, &query, options);
         }
-        Some(None) => {
-            eprintln!("rdap: no RDAP server known for this query");
-            eprintln!("hint: use -h BASE_URL or add the TLD to data/rdap_defaults");
+        RdapSelection::Missing => {
+            print_stderr(b"rdap: no RDAP server known for this query\n");
+            print_stderr(b"hint: use -h BASE_URL or add the TLD to data/rdap_defaults\n");
             return 1;
         }
-        None => {}
+        RdapSelection::Whois => {}
     }
 
     let target = if let Some(server) = cli.server.clone() {
@@ -104,8 +120,30 @@ pub fn run(cli: Cli) -> i32 {
     handle_query_inner(&mut session, target, query, flags)
 }
 
+/// Handles one query against an explicit target.
 pub fn handle_query(session: &mut Session, target: QueryTarget, query: &[u8], flags: &[u8]) -> i32 {
     handle_query_inner(session, target, query.to_vec(), flags)
+}
+
+/// Prints the C explanation for a target that has no queryable server.
+fn report_unusable(target: ServerTarget) -> i32 {
+    match target {
+        ServerTarget::Web(url) => {
+            puts(&i18n::gettext(
+                "This TLD has no whois server, but you can access the whois database at",
+            ));
+            puts(url);
+        }
+        ServerTarget::NoServer => puts(&i18n::gettext("This TLD has no whois server.")),
+        ServerTarget::UnknownObject => puts(&i18n::gettext(
+            "No whois server is known for this kind of object.",
+        )),
+        ServerTarget::UnknownAllocation => puts(&i18n::gettext(
+            "Unknown AS number or IP network. Please upgrade this program.",
+        )),
+        _ => {}
+    }
+    1
 }
 
 fn handle_query_inner(
@@ -132,7 +170,7 @@ fn handle_query_inner(
                     }
                     let referral = query_verisign(session, host.as_bytes(), &query);
                     if session.no_recursion {
-                        return referral_exit(referral);
+                        return referral_exit(referral.as_deref());
                     }
                     return continue_with(session, referral, &query, flags);
                 }
@@ -142,7 +180,7 @@ fn handle_query_inner(
                         print_using(&host);
                     }
                     // C sends the raw query to a recursive registry server.
-                    let prepared = prepare_query(true, &host, flags, &query, &session.client_tag);
+                    let prepared = raw_query(&query);
                     let referral = query_server(
                         session,
                         &host,
@@ -152,33 +190,14 @@ fn handle_query_inner(
                         Some(HandlerKind::Recursive),
                     );
                     if session.no_recursion {
-                        return referral_exit(referral);
+                        return referral_exit(referral.as_deref());
                     }
                     return continue_with(session, referral, &query, flags);
                 }
-                ServerTarget::Web(url) => {
-                    puts(&i18n::gettext(
-                        "This TLD has no whois server, but you can access the whois database at",
-                    ));
-                    puts(url);
-                    return 1;
-                }
-                ServerTarget::NoServer => {
-                    puts(&i18n::gettext("This TLD has no whois server."));
-                    return 1;
-                }
-                ServerTarget::UnknownObject => {
-                    puts(&i18n::gettext(
-                        "No whois server is known for this kind of object.",
-                    ));
-                    return 1;
-                }
-                ServerTarget::UnknownAllocation => {
-                    puts(&i18n::gettext(
-                        "Unknown AS number or IP network. Please upgrade this program.",
-                    ));
-                    return 1;
-                }
+                ServerTarget::Web(_)
+                | ServerTarget::NoServer
+                | ServerTarget::UnknownObject
+                | ServerTarget::UnknownAllocation => return report_unusable(encoded),
                 ServerTarget::SixToFour => {
                     let converted = ipmath::convert_6to4(&query);
                     print_translated(
@@ -222,9 +241,10 @@ fn handle_query_inner(
                     return continue_with(session, referral, &query, flags);
                 }
                 ServerTarget::Default => {
-                    let host = std::env::var_os("WHOIS_SERVER")
-                        .map(|value| value.as_bytes().to_vec())
-                        .unwrap_or_else(|| DEFAULT_SERVER.as_bytes().to_vec());
+                    let host = std::env::var_os("WHOIS_SERVER").map_or_else(
+                        || DEFAULT_SERVER.as_bytes().to_vec(),
+                        |value| value.as_bytes().to_vec(),
+                    );
                     let (host, port) = normalize::split_server_port(&host);
                     let port = resolve_port(session, port.as_deref());
                     return run_host(session, &host, port.as_deref(), &query, flags, None);
@@ -234,17 +254,25 @@ fn handle_query_inner(
     }
 }
 
+/// The RDAP-vs-WHOIS decision for one query.
+#[derive(Debug, PartialEq, Eq)]
+enum RdapSelection {
+    /// Use WHOIS.
+    Whois,
+    /// Use RDAP with this base URL.
+    Base(String),
+    /// RDAP was requested but no server is known.
+    Missing,
+}
+
 /// Decides whether this query goes to RDAP instead of WHOIS.
-///
-/// Returns `None` for WHOIS, `Some(Some(base))` for RDAP with a server, and
-/// `Some(None)` when RDAP was explicitly requested but no server is known.
 fn select_rdap(
     cli: &Cli,
     query: &[u8],
-    has_config_match: bool,
+    config_match: Option<&[u8]>,
     defaults: &'static [(&'static str, &'static str)],
     bootstrap: &'static [(&'static str, &'static str)],
-) -> Option<Option<String>> {
+) -> RdapSelection {
     if cli.mode == Some(QueryMode::Rdap) {
         let base = cli
             .server
@@ -253,35 +281,34 @@ fn select_rdap(
             .map(|server| String::from_utf8_lossy(server).into_owned())
             .or_else(|| rdap::lookup_base_in(defaults, query).map(str::to_string))
             .or_else(|| rdap::lookup_base_in(bootstrap, query).map(str::to_string));
-        return Some(base);
+        return base.map_or(RdapSelection::Missing, RdapSelection::Base);
     }
     if cli.mode == Some(QueryMode::Whois)
         || cli.server.is_some()
         || cli.port.is_some()
         || !cli.flags.is_empty()
-        || has_config_match
+        || config_match.is_some()
     {
-        return None;
+        return RdapSelection::Whois;
     }
     rdap::lookup_base_in(defaults, query)
         .or_else(|| rdap::lookup_base_in(bootstrap, query))
-        .map(|base| Some(base.to_string()))
+        .map_or(RdapSelection::Whois, |base| {
+            RdapSelection::Base(base.to_string())
+        })
 }
 
 /// `-p` applies to the first server; referrals only use their own port when
 /// the target came with one (C drops the CLI port on recursion).
 fn resolve_port(session: &Session, explicit: Option<&[u8]>) -> Option<Vec<u8>> {
     explicit
-        .map(|port| port.to_vec())
+        .map(<[u8]>::to_vec)
         .or_else(|| session.port.clone())
 }
 
-fn referral_exit(referral: Option<Vec<u8>>) -> i32 {
+fn referral_exit(referral: Option<&[u8]>) -> i32 {
     // C: `if (!server) return 1; if (*server == '\0') return 0;`
-    match referral {
-        None => 1,
-        Some(_) => 0,
-    }
+    i32::from(referral.is_none())
 }
 
 fn continue_with(
@@ -310,14 +337,15 @@ fn run_host(
     kind: Option<HandlerKind>,
 ) -> i32 {
     let host = if host.is_empty() {
-        std::env::var_os("WHOIS_SERVER")
-            .map(|value| value.as_bytes().to_vec())
-            .unwrap_or_else(|| DEFAULT_SERVER.as_bytes().to_vec())
+        std::env::var_os("WHOIS_SERVER").map_or_else(
+            || DEFAULT_SERVER.as_bytes().to_vec(),
+            |value| value.as_bytes().to_vec(),
+        )
     } else {
         host.to_vec()
     };
     let (host, port) = if port.is_some() {
-        (host, port.map(|value| value.to_vec()))
+        (host, port.map(<[u8]>::to_vec))
     } else {
         let (host, port) = normalize::split_server_port(&host);
         (host, port)
@@ -364,24 +392,19 @@ fn run_host(
     0
 }
 
-fn prepare_query(
-    raw: bool,
-    host: &[u8],
-    flags: &[u8],
-    query: &[u8],
-    client_tag: &[u8],
-) -> PreparedQuery {
-    if raw {
-        PreparedQuery {
-            bytes: query.to_vec(),
-            charset: None,
-            warning: false,
-        }
-    } else {
-        queryformat(host, flags, query, client_tag)
+/// Sends the query untouched, as C does for recursive registry servers.
+fn raw_query(query: &[u8]) -> PreparedQuery {
+    PreparedQuery {
+        bytes: query.to_vec(),
+        charset: None,
+        warning: false,
     }
 }
 
+#[expect(
+    clippy::naive_bytecount,
+    reason = "counts one needle in a short query; a bytecount dependency is not worth it"
+)]
 fn query_verisign(session: &mut Session, server: &[u8], query: &[u8]) -> Option<Vec<u8>> {
     let dots = query.iter().filter(|&&byte| byte == b'.').count();
     let special = query
@@ -427,7 +450,11 @@ fn query_server(
         })
     });
 
-    let mut hide = DisclaimerFilter::new(session.hide_enabled);
+    let mut hide = if session.hide_enabled {
+        DisclaimerFilter::new()
+    } else {
+        DisclaimerFilter::disabled()
+    };
     let kind = kind.or_else(|| referral::handler_for_host(host));
     let mut scan = session.referral.scan(kind);
 
@@ -492,9 +519,16 @@ fn write_stdout(bytes: &[u8]) {
     let _ = handle.flush();
 }
 
+fn print_stderr(bytes: &[u8]) {
+    let stderr = std::io::stderr();
+    let mut handle = stderr.lock();
+    let _ = handle.write_all(bytes);
+    let _ = handle.flush();
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{prepare_query, referral_exit, select_rdap};
+    use super::{raw_query, referral_exit, select_rdap, RdapSelection};
     use crate::whois::cli::{Cli, QueryMode};
 
     const TABLE: &[(&str, &str)] = &[("de", "https://rdap.example/")];
@@ -520,12 +554,12 @@ mod tests {
     #[test]
     fn per_tld_default_selects_rdap() {
         assert_eq!(
-            select_rdap(&cli(None), b"example.de", false, TABLE, BOOTSTRAP),
-            Some(Some("https://rdap.example/".to_string()))
+            select_rdap(&cli(None), b"example.de", None, TABLE, BOOTSTRAP),
+            RdapSelection::Base("https://rdap.example/".to_string())
         );
         assert_eq!(
-            select_rdap(&cli(None), b"example.org", false, TABLE, BOOTSTRAP),
-            None
+            select_rdap(&cli(None), b"example.org", None, TABLE, BOOTSTRAP),
+            RdapSelection::Whois
         );
     }
 
@@ -534,22 +568,28 @@ mod tests {
         let mut explicit = cli(None);
         explicit.server = Some(b"whois.example".to_vec());
         assert_eq!(
-            select_rdap(&explicit, b"example.de", false, TABLE, BOOTSTRAP),
-            None
+            select_rdap(&explicit, b"example.de", None, TABLE, BOOTSTRAP),
+            RdapSelection::Whois
         );
         assert_eq!(
-            select_rdap(&cli(None), b"example.de", true, TABLE, BOOTSTRAP),
-            None
+            select_rdap(
+                &cli(None),
+                b"example.de",
+                Some(b"whois.example"),
+                TABLE,
+                BOOTSTRAP
+            ),
+            RdapSelection::Whois
         );
         assert_eq!(
             select_rdap(
                 &cli(Some(QueryMode::Whois)),
                 b"example.de",
-                false,
+                None,
                 TABLE,
                 BOOTSTRAP
             ),
-            None
+            RdapSelection::Whois
         );
     }
 
@@ -559,22 +599,22 @@ mod tests {
             select_rdap(
                 &cli(Some(QueryMode::Rdap)),
                 b"example.com",
-                false,
+                None,
                 TABLE,
                 BOOTSTRAP
             ),
-            Some(Some("https://rdap.example/com/".to_string()))
+            RdapSelection::Base("https://rdap.example/com/".to_string())
         );
         // Opt-in defaults win over the bootstrap.
         assert_eq!(
             select_rdap(
                 &cli(Some(QueryMode::Rdap)),
                 b"example.de",
-                false,
+                None,
                 TABLE,
                 BOOTSTRAP
             ),
-            Some(Some("https://rdap.example/".to_string()))
+            RdapSelection::Base("https://rdap.example/".to_string())
         );
     }
 
@@ -584,36 +624,33 @@ mod tests {
             select_rdap(
                 &cli(Some(QueryMode::Rdap)),
                 b"example.de",
-                false,
+                None,
                 TABLE,
                 BOOTSTRAP
             ),
-            Some(Some("https://rdap.example/".to_string()))
+            RdapSelection::Base("https://rdap.example/".to_string())
         );
         assert_eq!(
             select_rdap(
                 &cli(Some(QueryMode::Rdap)),
                 b"example.org",
-                false,
+                None,
                 TABLE,
                 BOOTSTRAP
             ),
-            Some(None)
+            RdapSelection::Missing
         );
         let mut custom = cli(Some(QueryMode::Rdap));
         custom.server = Some(b"http://127.0.0.1:8080".to_vec());
         assert_eq!(
-            select_rdap(&custom, b"example.org", false, TABLE, BOOTSTRAP),
-            Some(Some("http://127.0.0.1:8080".to_string()))
+            select_rdap(&custom, b"example.org", None, TABLE, BOOTSTRAP),
+            RdapSelection::Base("http://127.0.0.1:8080".to_string())
         );
     }
 
     #[test]
     fn recursive_queries_are_sent_raw() {
-        assert_eq!(
-            prepare_query(true, b"whois.nic.me", b"-B", b"example.me", b"Md5.6.6").bytes,
-            b"example.me".to_vec()
-        );
+        assert_eq!(raw_query(b"example.me").bytes, b"example.me".to_vec());
     }
 
     #[test]
@@ -623,7 +660,7 @@ mod tests {
 
     #[test]
     fn no_recursion_with_referral_exits_zero() {
-        assert_eq!(referral_exit(Some(Vec::new())), 0);
-        assert_eq!(referral_exit(Some(b"whois.example".to_vec())), 0);
+        assert_eq!(referral_exit(Some(b"")), 0);
+        assert_eq!(referral_exit(Some(b"whois.example")), 0);
     }
 }

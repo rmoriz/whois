@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for gettext lookup, plurals and printf formatting.
 use whois::printf::{format, Arg};
 
 #[test]

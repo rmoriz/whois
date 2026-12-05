@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for RDAP lookup and rendering.
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::Command;
@@ -774,7 +775,7 @@ fn rdap_without_known_server_fails() {
         .unwrap();
 
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("no RDAP server"),
         "stderr: {:?}",

@@ -31,17 +31,17 @@ fn integer_prefix(mut s: &[u8], base: u32) -> u64 {
     let mut value: u64 = 0;
     for &byte in s {
         let digit = match byte {
-            b'0'..=b'9' => (byte - b'0') as u32,
-            b'a'..=b'f' => (byte - b'a' + 10) as u32,
-            b'A'..=b'F' => (byte - b'A' + 10) as u32,
+            b'0'..=b'9' => u32::from(byte - b'0'),
+            b'a'..=b'f' => u32::from(byte - b'a' + 10),
+            b'A'..=b'F' => u32::from(byte - b'A' + 10),
             _ => break,
         };
         if digit >= base {
             break;
         }
         value = value
-            .saturating_mul(base as u64)
-            .saturating_add(digit as u64);
+            .saturating_mul(u64::from(base))
+            .saturating_add(u64::from(digit));
     }
     if negative {
         value = 0u64.wrapping_sub(value);
@@ -49,6 +49,12 @@ fn integer_prefix(mut s: &[u8], base: u32) -> u64 {
     value
 }
 
+/// Truncates a parsed number to 32 bits, as the C `(unsigned int)` cast does.
+fn truncate_u32(value: u64) -> u32 {
+    u32::try_from(value & u64::from(u32::MAX)).expect("masked to 32 bits")
+}
+
+/// Returns the server responsible for an AS number.
 pub fn whereas(asn: u32) -> ServerTarget {
     for (first, last, target) in target::asn_assign() {
         if asn >= first && asn <= last {
@@ -58,6 +64,7 @@ pub fn whereas(asn: u32) -> ServerTarget {
     ServerTarget::UnknownAllocation
 }
 
+/// Returns the new gTLD that `s` belongs to, if any.
 pub fn is_new_gtld(s: &[u8]) -> Option<&'static str> {
     target::new_gtlds()
         .iter()
@@ -65,20 +72,21 @@ pub fn is_new_gtld(s: &[u8]) -> Option<&'static str> {
         .find(|tld| text::in_domain(s, tld))
 }
 
+/// Picks the server for a query, mirroring `guess_server()`.
 pub fn guess_server(s: &[u8]) -> ServerTarget {
     // IPv6 address or RPSL hierarchical object.
     if let Some(colon) = s.iter().position(|&byte| byte == b':') {
-        if text::is_asn(s, false, Some(b":")) {
-            return whereas(integer_prefix(&s[2..], 10) as u32);
+        if text::is_asn(s, Some(b":")) {
+            return whereas(truncate_u32(integer_prefix(&s[2..], 10)));
         }
 
-        let prefix = integer_prefix(&s[..colon], 16) as u32;
+        let prefix = truncate_u32(integer_prefix(&s[..colon], 16));
         if prefix == 0 {
             return ServerTarget::UnknownObject;
         }
         let network = prefix
             .wrapping_shl(16)
-            .wrapping_add(integer_prefix(&s[colon + 1..], 16) as u32);
+            .wrapping_add(truncate_u32(integer_prefix(&s[colon + 1..], 16)));
 
         for (net, masklen, target) in target::ipv6_assign() {
             let mask = target::prefix_mask(masklen);
@@ -108,8 +116,8 @@ pub fn guess_server(s: &[u8]) -> ServerTarget {
 
     // No dot and no hyphen: a NIC handle or an ASN.
     if !s.iter().any(|&byte| byte == b'.' || byte == b'-') {
-        if text::is_asn(s, true, None) {
-            return whereas(integer_prefix(&s[2..], 10) as u32);
+        if text::is_asn_spaced(s, None) {
+            return whereas(truncate_u32(integer_prefix(&s[2..], 10)));
         }
         if s.first() == Some(&b'!') {
             return ServerTarget::Host("whois.networksolutions.com");

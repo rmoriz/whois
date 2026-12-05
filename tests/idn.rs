@@ -193,90 +193,90 @@ fn idn_works_in_c_locale() {
 
 #[test]
 fn emoji_mode_converts_rejected_emoji() {
-    use whois::whois::normalize::normalize_domain_with;
+    use whois::whois::normalize::{normalize_domain_with, EmojiFallback};
 
     assert_eq!(
-        normalize_domain_with("🍕.ws".as_bytes(), true),
+        normalize_domain_with("🍕.ws".as_bytes(), EmojiFallback::On),
         b"xn--vi8h.ws".to_vec()
     );
     assert_eq!(
-        normalize_domain_with("💩.la".as_bytes(), true),
+        normalize_domain_with("💩.la".as_bytes(), EmojiFallback::On),
         b"xn--ls8h.la".to_vec()
     );
     assert_eq!(
-        normalize_domain_with("☕.ws".as_bytes(), true),
+        normalize_domain_with("☕.ws".as_bytes(), EmojiFallback::On),
         b"xn--53h.ws".to_vec()
     );
     assert_eq!(
-        normalize_domain_with("❤.ws".as_bytes(), true),
+        normalize_domain_with("❤.ws".as_bytes(), EmojiFallback::On),
         b"xn--qei.ws".to_vec()
     );
 }
 
 #[test]
 fn emoji_mode_preserves_variation_selectors() {
-    use whois::whois::normalize::normalize_domain_with;
+    use whois::whois::normalize::{normalize_domain_with, EmojiFallback};
 
     // The emoji presentation selector is part of the queried code points.
     assert_eq!(
-        normalize_domain_with("❤️.ws".as_bytes(), true),
+        normalize_domain_with("❤️.ws".as_bytes(), EmojiFallback::On),
         b"xn--qei9934e.ws".to_vec()
     );
 }
 
 #[test]
 fn emoji_mode_uses_idna_for_non_punycode_emoji() {
-    use whois::whois::normalize::normalize_domain_with;
+    use whois::whois::normalize::{normalize_domain_with, EmojiFallback};
 
     // These compatibility emoji map to text and must not become xn-- names.
     assert_eq!(
-        normalize_domain_with("Ⓜ️icrosoft.com".as_bytes(), true),
+        normalize_domain_with("Ⓜ️icrosoft.com".as_bytes(), EmojiFallback::On),
         b"microsoft.com".to_vec()
     );
     assert_eq!(
-        normalize_domain_with("ℹ️nstagram.com".as_bytes(), true),
+        normalize_domain_with("ℹ️nstagram.com".as_bytes(), EmojiFallback::On),
         b"instagram.com".to_vec()
     );
     assert_eq!(
-        normalize_domain_with("™️z.com".as_bytes(), true),
+        normalize_domain_with("™️z.com".as_bytes(), EmojiFallback::On),
         b"tmz.com".to_vec()
     );
     assert_eq!(
-        normalize_domain_with("🈁.jp".as_bytes(), true),
+        normalize_domain_with("🈁.jp".as_bytes(), EmojiFallback::On),
         b"xn--tcka.jp".to_vec()
     );
     assert_eq!(
-        normalize_domain_with("㊗️.jp".as_bytes(), true),
+        normalize_domain_with("㊗️.jp".as_bytes(), EmojiFallback::On),
         b"xn--bjz.jp".to_vec()
     );
 }
 
 #[test]
 fn emoji_mode_leaves_normal_idn_and_invalid_text_alone() {
-    use whois::whois::normalize::normalize_domain_with;
+    use whois::whois::normalize::{normalize_domain_with, EmojiFallback};
 
     assert_eq!(
-        normalize_domain_with("münchen.de".as_bytes(), true),
+        normalize_domain_with("münchen.de".as_bytes(), EmojiFallback::On),
         b"xn--mnchen-3ya.de".to_vec()
     );
     assert_eq!(
-        normalize_domain_with("🍕.ws".as_bytes(), false),
+        normalize_domain_with("🍕.ws".as_bytes(), EmojiFallback::Off),
         "🍕.ws".as_bytes().to_vec()
     );
     // U+2180 is not an emoji and IDNA rejects it.
     assert_eq!(
-        normalize_domain_with("ↀ.example".as_bytes(), true),
+        normalize_domain_with("ↀ.example".as_bytes(), EmojiFallback::On),
         "ↀ.example".as_bytes().to_vec()
     );
 }
 
 #[test]
 fn emoji_labels_are_lowercased_before_punycode() {
-    use whois::whois::normalize::normalize_domain_with;
+    use whois::whois::normalize::{normalize_domain_with, EmojiFallback};
 
     assert_eq!(
-        normalize_domain_with("🍕ABC.ws".as_bytes(), true),
-        normalize_domain_with("🍕abc.ws".as_bytes(), true)
+        normalize_domain_with("🍕ABC.ws".as_bytes(), EmojiFallback::On),
+        normalize_domain_with("🍕abc.ws".as_bytes(), EmojiFallback::On)
     );
 }
 
@@ -287,20 +287,20 @@ fn overlong_labels_are_rejected() {
 
 #[test]
 fn emoji_mode_rejects_overlong_assembled_names() {
-    use whois::whois::normalize::normalize_domain_with;
+    use whois::whois::normalize::{normalize_domain_with, EmojiFallback};
 
     // The whole-domain IDNA pass fails, so the emoji splitter must still
     // enforce the label limit for ASCII labels it passes through.
     let label = format!("🍕.{}.ws", "a".repeat(64));
     assert_eq!(
-        normalize_domain_with(label.as_bytes(), true),
+        normalize_domain_with(label.as_bytes(), EmojiFallback::On),
         label.as_bytes().to_vec()
     );
 
     let domain = format!("🍕.{}", vec!["a".repeat(62); 4].join("."));
     assert!(domain.len() > 253);
     assert_eq!(
-        normalize_domain_with(domain.as_bytes(), true),
+        normalize_domain_with(domain.as_bytes(), EmojiFallback::On),
         domain.as_bytes().to_vec()
     );
 }

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Build script: generates the lookup tables, catalogs and version string
+//! that the crate embeds, and detects the optional system libraries.
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
@@ -40,7 +42,10 @@ fn generate_version(out_dir: &Path) {
     fs::write(
         out_dir.join("version.rs"),
         format!(
-            "pub const BASE_VERSION: &str = {version:?};\npub const IDSTRING: &str = {:?};\n",
+            "/// Upstream whois version this port follows.\n\
+             pub const BASE_VERSION: &str = {version:?};\n\
+             /// Client tag announced to the RIPE server.\n\
+             pub const IDSTRING: &str = {:?};\n",
             format!(
                 "rmoriz/{}",
                 env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION")
@@ -72,7 +77,7 @@ fn generate_catalogs(out_dir: &Path) {
     let mut files: Vec<PathBuf> = fs::read_dir("po")
         .expect("read po/")
         .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|p| p.extension().map(|e| e == "po").unwrap_or(false))
+        .filter(|p| p.extension().is_some_and(|e| e == "po"))
         .collect();
     files.sort();
 
@@ -91,21 +96,26 @@ fn generate_catalogs(out_dir: &Path) {
             Err(err) => err
                 .into_bytes()
                 .iter()
-                .map(|&byte| byte as char)
+                .map(|&byte| char::from(byte))
                 .collect::<String>(),
         };
         let converted = out_dir.join(format!("catalog-{lang}.po"));
         fs::write(&converted, text).expect("write converted catalog");
         let absolute = fs::canonicalize(&converted).expect("canonicalize catalog");
-        lines.push_str(&format!(
-            "    ({lang:?}, include_str!({:?})),\n",
+        writeln!(
+            lines,
+            "    ({lang:?}, include_str!({:?})),",
             absolute.to_str().expect("catalog path")
-        ));
+        )
+        .expect("write catalogs.rs");
     }
 
     fs::write(
         out_dir.join("catalogs.rs"),
-        format!("pub static CATALOGS: &[(&str, &str)] = &[\n{lines}];\n"),
+        format!(
+            "/// Embedded gettext catalogs as (language, catalog) pairs.\n\
+             pub static CATALOGS: &[(&str, &str)] = &[\n{lines}];\n"
+        ),
     )
     .expect("write catalogs.rs");
 }
@@ -306,14 +316,14 @@ struct ServerIds {
 impl ServerIds {
     fn id(&mut self, expr: String) -> u8 {
         if let Some(position) = self.exprs.iter().position(|existing| *existing == expr) {
-            return position as u8;
+            return u8::try_from(position).expect("server table index fits in u8");
         }
         assert!(
             self.exprs.len() < usize::from(u8::MAX),
             "more than 255 distinct server targets"
         );
         self.exprs.push(expr);
-        (self.exprs.len() - 1) as u8
+        u8::try_from(self.exprs.len() - 1).expect("server table index fits in u8")
     }
 
     fn len(&self) -> usize {
@@ -339,16 +349,40 @@ fn prefix_mask(prefix: u8) -> u32 {
     }
 }
 
+/// Formats a decimal literal with `_` separators, as clippy's
+/// `unreadable_literal` expects in the generated table.
+fn decimal(value: u32) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push('_');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 fn write_addr_arrays(out: &mut String, name: &str, rows: &[AddrEntry], servers: usize) {
-    writeln!(out, "pub static {name}_NET: &[u32] = &[").unwrap();
+    writeln!(
+        out,
+        "/// Network addresses of the {name} table, most specific first.\n\
+         pub static {name}_NET: &[u32] = &["
+    )
+    .expect("write tables.rs");
     for row in rows {
-        writeln!(out, "    {},", row.0).unwrap();
+        writeln!(out, "    {},", decimal(row.0)).expect("write tables.rs");
     }
     out.push_str("];\n");
 
-    writeln!(out, "pub static {name}_MASK: &[u8] = &[").unwrap();
+    writeln!(
+        out,
+        "/// Prefix lengths matching `{name}_NET`.\n\
+         pub static {name}_MASK: &[u8] = &["
+    )
+    .expect("write tables.rs");
     for row in rows {
-        writeln!(out, "    {},", row.1).unwrap();
+        writeln!(out, "    {},", row.1).expect("write tables.rs");
     }
     out.push_str("];\n");
 
@@ -357,9 +391,14 @@ fn write_addr_arrays(out: &mut String, name: &str, rows: &[AddrEntry], servers: 
 
 fn write_asn_arrays(out: &mut String, rows: &[AsnEntry], servers: usize) {
     for (name, column) in [("ASN_FIRST", 0), ("ASN_LAST", 1)] {
-        writeln!(out, "pub static {name}: &[u32] = &[").unwrap();
+        writeln!(
+            out,
+            "/// `{name}` bounds of each ASN range.\npub static {name}: &[u32] = &["
+        )
+        .expect("write tables.rs");
         for row in rows {
-            writeln!(out, "    {},", if column == 0 { row.0 } else { row.1 }).unwrap();
+            let value = if column == 0 { row.0 } else { row.1 };
+            writeln!(out, "    {},", decimal(value)).expect("write tables.rs");
         }
         out.push_str("];\n");
     }
@@ -373,19 +412,30 @@ fn write_server_column(
     ids: impl Iterator<Item = u8>,
     servers: usize,
 ) {
-    writeln!(out, "pub static {name}_SERVER: &[u8] = &[").unwrap();
+    writeln!(
+        out,
+        "/// Server index into `SERVER_TARGETS` for each {name} entry.\n\
+         pub static {name}_SERVER: &[u8] = &["
+    )
+    .expect("write tables.rs");
     for id in ids {
-        assert!((id as usize) < servers);
-        writeln!(out, "    {id},").unwrap();
+        assert!(
+            usize::from(id) < servers,
+            "server index {id} outside the {servers} known targets"
+        );
+        writeln!(out, "    {id},").expect("write tables.rs");
     }
     out.push_str("];\n\n");
 }
 
-fn generate_tables(out_dir: &std::path::Path) {
+fn generate_tables(out_dir: &Path) {
     let mut out = String::new();
     out.push_str("// generated by build.rs from data/*\n\n");
 
-    out.push_str("pub static TLD_SERV: &[(&str, ServerTarget)] = &[\n");
+    out.push_str(
+        "/// TLD and suffix lookup, ordered as in `data/tld_serv_list`.\n\
+         pub static TLD_SERV: &[(&str, ServerTarget)] = &[\n",
+    );
     for line in clean_lines("data/tld_serv_list") {
         let Some((domain, rest)) = line.split_once(char::is_whitespace) else {
             panic!("tld_serv_list: cannot parse {line:?}");
@@ -393,7 +443,7 @@ fn generate_tables(out_dir: &std::path::Path) {
         // The Perl generator captures the name *after* the leading dot, and
         // in_domain() expects a dotless suffix.
         let domain = domain.strip_prefix('.').unwrap_or(domain);
-        writeln!(out, "    ({domain:?}, {}),", tld_expr(rest.trim())).unwrap();
+        writeln!(out, "    ({domain:?}, {}),", tld_expr(rest.trim())).expect("write tables.rs");
     }
     out.push_str("];\n\n");
 
@@ -404,93 +454,145 @@ fn generate_tables(out_dir: &std::path::Path) {
     // "most specific prefix first, first match wins" intact.
     let mut servers = ServerIds::default();
 
-    let mut ipv4: Vec<AddrEntry> = Vec::new();
+    let ipv4 = parse_ipv4(&mut servers);
+    write_addr_arrays(&mut out, "IPV4", &ipv4, servers.len());
+
+    let ipv6 = parse_ipv6(&mut servers);
+    write_addr_arrays(&mut out, "IPV6", &ipv6, servers.len());
+
+    let asn = parse_asn(&mut servers);
+    write_asn_arrays(&mut out, &asn, servers.len());
+
+    write_server_targets(&mut out, &servers);
+    write_gtlds(&mut out);
+    write_nic_handles(&mut out);
+    write_rdap_tables(&mut out);
+    write_charset_table(&mut out);
+
+    fs::write(out_dir.join("tables.rs"), out).expect("write tables.rs");
+}
+
+/// Parses the recovered and generated IPv4 deletion lists.
+fn parse_ipv4(servers: &mut ServerIds) -> Vec<AddrEntry> {
+    let mut rows: Vec<AddrEntry> = Vec::new();
     for line in clean_lines("data/ip_del_recovered.h") {
         let Some(open) = line.find('{') else { continue };
         let Some(close) = line[open..].find('}').map(|index| index + open) else {
             panic!("ip_del_recovered.h: cannot parse {line:?}");
         };
         let fields: Vec<&str> = line[open + 1..close].split(',').map(str::trim).collect();
-        if fields.len() != 3 {
-            panic!("ip_del_recovered.h: cannot parse {line:?}");
-        }
-        let net = fields[0].trim_end_matches("UL").parse::<u32>().unwrap();
-        let mask = fields[1].trim_end_matches("UL").parse::<u32>().unwrap();
+        assert!(
+            fields.len() == 3,
+            "ip_del_recovered.h: cannot parse {line:?}"
+        );
+        let net = fields[0]
+            .trim_end_matches("UL")
+            .parse::<u32>()
+            .expect("ip_del_recovered.h: network address");
+        let mask = fields[1]
+            .trim_end_matches("UL")
+            .parse::<u32>()
+            .expect("ip_del_recovered.h: netmask");
         let server = fields[2].trim_matches('"');
         // Only contiguous masks are representable as a prefix length.
-        let prefix = mask.leading_ones() as u8;
+        let prefix = u8::try_from(mask.leading_ones()).expect("prefix length fits in u8");
         assert_eq!(
             prefix_mask(prefix),
             mask,
             "ip_del_recovered.h: non-contiguous mask {mask:#010x} for {net:#010x}"
         );
-        ipv4.push((net, prefix, servers.id(server_expr(server))));
+        rows.push((net, prefix, servers.id(server_expr(server))));
     }
     for line in clean_lines("data/ip_del_list") {
-        let (network, server) = line.split_once(char::is_whitespace).unwrap();
-        let (address, prefix) = network.split_once('/').unwrap();
+        let (network, server) = line
+            .split_once(char::is_whitespace)
+            .expect("ip_del_list: missing server");
+        let (address, prefix) = network
+            .split_once('/')
+            .expect("ip_del_list: missing prefix");
         let octets: Vec<u32> = address
             .split('.')
-            .map(|part| part.parse::<u32>().unwrap())
+            .map(|part| part.parse::<u32>().expect("ip_del_list: octet"))
             .collect();
         assert_eq!(octets.len(), 4, "bad IPv4 network {network}");
         let net = (octets[0] << 24) + (octets[1] << 16) + (octets[2] << 8) + octets[3];
-        let prefix = prefix.parse::<u8>().unwrap();
+        let prefix = prefix.parse::<u8>().expect("ip_del_list: prefix length");
         assert!(prefix <= 32, "bad IPv4 prefix in {network}");
-        ipv4.push((net, prefix, servers.id(server_expr(server.trim()))));
+        rows.push((net, prefix, servers.id(server_expr(server.trim()))));
     }
-    write_addr_arrays(&mut out, "IPV4", &ipv4, servers.len());
+    rows
+}
 
-    let mut ipv6: Vec<AddrEntry> = Vec::new();
+/// Parses the IPv6 deletion list into the first 32 bits the client compares.
+fn parse_ipv6(servers: &mut ServerIds) -> Vec<AddrEntry> {
+    let mut rows: Vec<AddrEntry> = Vec::new();
     for line in clean_lines("data/ip6_del_list") {
-        let (network, server) = line.split_once(char::is_whitespace).unwrap();
-        let (address, prefix) = network.split_once("::/").unwrap();
-        let (high, low) = address.split_once(':').unwrap();
-        let net =
-            (u32::from_str_radix(high, 16).unwrap() << 16) + u32::from_str_radix(low, 16).unwrap();
-        let prefix = prefix.parse::<u8>().unwrap();
+        let (network, server) = line
+            .split_once(char::is_whitespace)
+            .expect("ip6_del_list: missing server");
+        let (address, prefix) = network
+            .split_once("::/")
+            .expect("ip6_del_list: missing ::/prefix");
+        let (high, low) = address
+            .split_once(':')
+            .expect("ip6_del_list: missing high word");
+        let net = (u32::from_str_radix(high, 16).expect("ip6_del_list: high word") << 16)
+            + u32::from_str_radix(low, 16).expect("ip6_del_list: low word");
+        let prefix = prefix.parse::<u8>().expect("ip6_del_list: prefix length");
         assert!(prefix <= 32, "bad IPv6 prefix in {network}");
-        ipv6.push((net, prefix, servers.id(server_expr(server.trim()))));
+        rows.push((net, prefix, servers.id(server_expr(server.trim()))));
     }
-    write_addr_arrays(&mut out, "IPV6", &ipv6, servers.len());
+    rows
+}
 
-    let mut asn: Vec<AsnEntry> = Vec::new();
+/// Parses the ASN deletion list.
+fn parse_asn(servers: &mut ServerIds) -> Vec<AsnEntry> {
+    let mut rows: Vec<AsnEntry> = Vec::new();
     let mut previous_last = 0u32;
     for line in clean_lines("data/as_del_list") {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        if fields.len() != 3 {
-            panic!("as_del_list: cannot parse {line:?}");
-        }
+        assert!(fields.len() == 3, "as_del_list: cannot parse {line:?}");
         let first = asn_number(fields[0]);
         let last = asn_number(fields[1]);
-        if last < previous_last {
-            panic!("as_del_list: ranges are not sorted by upper bound at {line:?}");
-        }
+        assert!(
+            last >= previous_last,
+            "as_del_list: ranges are not sorted by upper bound at {line:?}"
+        );
         previous_last = last;
-        asn.push((first, last, servers.id(server_expr(fields[2]))));
+        rows.push((first, last, servers.id(server_expr(fields[2]))));
     }
-    write_asn_arrays(&mut out, &asn, servers.len());
+    rows
+}
 
+fn write_server_targets(out: &mut String, servers: &ServerIds) {
     out.push_str("/// Distinct server targets of the packed address tables.\n");
     out.push_str("pub static SERVER_TARGETS: &[ServerTarget] = &[\n");
     for expr in servers.exprs() {
-        writeln!(out, "    {expr},").unwrap();
+        writeln!(out, "    {expr},").expect("write tables.rs");
     }
     out.push_str("];\n\n");
+}
 
+fn write_gtlds(out: &mut String) {
     let gtlds = clean_lines("data/new_gtlds_list");
+    out.push_str("/// Generic TLDs handled by the new-gTLD server list.\n");
     out.push_str("pub static NEW_GTLDS: &[&str] = &[\n");
     for line in &gtlds {
-        writeln!(out, "    {line:?},").unwrap();
+        writeln!(out, "    {line:?},").expect("write tables.rs");
     }
     out.push_str("];\n\n");
 
+    out.push_str("/// Whois host for each new gTLD.\n");
     out.push_str("pub static NEW_GTLD_HOSTS: &[(&str, &str)] = &[\n");
     for line in &gtlds {
-        writeln!(out, "    ({line:?}, {:?}),", format!("whois.nic.{line}")).unwrap();
+        writeln!(out, "    ({line:?}, {:?}),", format!("whois.nic.{line}"))
+            .expect("write tables.rs");
     }
     out.push_str("];\n\n");
+}
 
+fn write_nic_handles(out: &mut String) {
+    out.push_str("/// NIC handle prefixes that pick a server regardless of the TLD.\n");
     out.push_str("pub static NIC_HANDLES_PRE: &[(&str, &str)] = &[\n");
     for (prefix, server) in [
         ("net-", "whois.arin.net"),
@@ -505,64 +607,68 @@ fn generate_tables(out_dir: &std::path::Path) {
         ("fltr-", "whois.ripe.net"),
         ("prng-", "whois.ripe.net"),
     ] {
-        writeln!(out, "    ({prefix:?}, {server:?}),").unwrap();
+        writeln!(out, "    ({prefix:?}, {server:?}),").expect("write tables.rs");
     }
     out.push_str("];\n\n");
 
+    out.push_str("/// NIC handle prefixes from `data/nic_handles_list`.\n");
     out.push_str("pub static NIC_HANDLES_POST: &[(&str, &str)] = &[\n");
     for line in clean_lines("data/nic_handles_list") {
         let (prefix, server, _) = split3(&line);
         let server = server.unwrap_or_else(|| panic!("nic_handles_list: {line:?}"));
-        writeln!(out, "    ({prefix:?}, {server:?}),").unwrap();
+        writeln!(out, "    ({prefix:?}, {server:?}),").expect("write tables.rs");
     }
     out.push_str("];\n\n");
+}
 
+fn write_rdap_tables(out: &mut String) {
+    out.push_str("/// RDAP base URLs for TLDs the project maps explicitly.\n");
     out.push_str("pub static RDAP_DEFAULTS: &[(&str, &str)] = &[\n");
     for line in clean_lines("data/rdap_defaults") {
         let (tld, base) = line
             .split_once(char::is_whitespace)
             .unwrap_or_else(|| panic!("rdap_defaults: cannot parse {line:?}"));
         let tld = tld.strip_prefix('.').unwrap_or(tld);
-        writeln!(out, "    ({tld:?}, {base:?}),").unwrap();
+        writeln!(out, "    ({tld:?}, {base:?}),").expect("write tables.rs");
     }
     out.push_str("];\n\n");
 
+    out.push_str("/// IANA RDAP bootstrap entries, ordered by suffix length.\n");
     out.push_str("pub static RDAP_BOOTSTRAP: &[(&str, &str)] = &[\n");
     for line in clean_lines("data/rdap_bootstrap.tsv") {
         let (tld, base) = line
             .split_once(char::is_whitespace)
             .unwrap_or_else(|| panic!("rdap_bootstrap.tsv: cannot parse {line:?}"));
         let tld = tld.strip_prefix('.').unwrap_or(tld);
-        writeln!(out, "    ({tld:?}, {base:?}),").unwrap();
+        writeln!(out, "    ({tld:?}, {base:?}),").expect("write tables.rs");
     }
     out.push_str("];\n\n");
+}
 
+fn write_charset_table(out: &mut String) {
+    out.push_str("/// Per-server charset conversions and their iconv options.\n");
     out.push_str("pub static SERVERS_CHARSET: &[CharsetSpec] = &[\n");
     for line in clean_lines("data/servers_charset_list") {
         let (name, charset, options) = split3(&line);
         let charset = charset.unwrap_or_else(|| panic!("servers_charset_list: {line:?}"));
-        match options {
-            Some(options) => writeln!(
-                out,
-                "    CharsetSpec {{ name: {name:?}, charset: {charset:?}, options: Some({options:?}) }},"
-            )
-            .unwrap(),
-            None => writeln!(
-                out,
-                "    CharsetSpec {{ name: {name:?}, charset: {charset:?}, options: None }},"
-            )
-            .unwrap(),
-        }
+        let options = match options {
+            Some(options) => format!("Some({options:?})"),
+            None => "None".to_string(),
+        };
+        writeln!(
+            out,
+            "    CharsetSpec {{ name: {name:?}, charset: {charset:?}, options: {options} }},"
+        )
+        .expect("write tables.rs");
     }
     out.push_str("];\n");
-
-    fs::write(out_dir.join("tables.rs"), out).expect("write tables.rs");
 }
 
 fn asn_number(token: &str) -> u32 {
     if let Some((high, low)) = token.split_once('.') {
-        (high.parse::<u32>().unwrap() << 16) + low.parse::<u32>().unwrap()
+        (high.parse::<u32>().expect("ASN high word") << 16)
+            + low.parse::<u32>().expect("ASN low word")
     } else {
-        token.parse::<u32>().unwrap()
+        token.parse::<u32>().expect("AS number")
     }
 }

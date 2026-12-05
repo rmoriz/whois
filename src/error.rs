@@ -8,15 +8,14 @@ use std::io::Write;
 pub fn strerror_bytes(code: i32) -> Vec<u8> {
     // SAFETY: strerror has no preconditions; it returns a pointer to a
     // NUL-terminated string or NULL, and never writes to our memory.
-    unsafe {
-        let pointer = libc::strerror(code);
-        if pointer.is_null() {
-            format!("error {code}").into_bytes()
-        } else {
-            // SAFETY: strerror returns a NUL-terminated string in a static or
-            // thread-local buffer. Copy it before calling anything else.
-            CStr::from_ptr(pointer).to_bytes().to_vec()
-        }
+    let pointer = unsafe { libc::strerror(code) };
+    if pointer.is_null() {
+        format!("error {code}").into_bytes()
+    } else {
+        // SAFETY: strerror returned a non-NULL pointer to a NUL-terminated
+        // string that stays valid until the next strerror call, which this
+        // function does not make.
+        unsafe { CStr::from_ptr(pointer) }.to_bytes().to_vec()
     }
 }
 

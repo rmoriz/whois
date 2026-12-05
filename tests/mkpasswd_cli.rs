@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for the mkpasswd command line.
 use std::io::Write;
 use std::process::{Command, Stdio};
 

@@ -1,28 +1,58 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The `mkpasswd` method table and salt construction.
 
+/// Characters `mkpasswd` accepts in a salt.
 pub const VALID_SALTS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./";
 
+/// How a method interprets the `-R` value.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "mirrors the C method table; the set is stable and matched by the CLI"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoundsKind {
+    /// The method takes no rounds parameter.
     None,
+    /// The value is a plain iteration count.
     Count,
+    /// The value is the log2 of the iteration count.
     Log2,
 }
 
+/// One entry of the `mkpasswd --method` table.
 #[derive(Debug, Clone, Copy)]
 pub struct CryptMethod {
+    /// Method name as used on the command line.
     pub name: &'static str,
+    /// Salt prefix, or `None` for the "auto" method.
     pub prefix: Option<&'static str>,
+    /// Shortest accepted salt.
     pub minlen: u32,
+    /// Longest accepted salt.
     pub maxlen: u32,
+    /// How `-R` is interpreted.
     pub rounds: RoundsKind,
+    /// Human-readable algorithm name for the method listing.
     pub desc: Option<&'static str>,
 }
 
+/// Why a user-supplied salt was rejected.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the two failure modes are complete and the CLI matches them exhaustively"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaltError {
-    Length { actual: usize, min: u32, max: u32 },
+    /// The salt length is outside the method's range.
+    Length {
+        /// Length the user supplied.
+        actual: usize,
+        /// Shortest accepted length.
+        min: u32,
+        /// Longest accepted length.
+        max: u32,
+    },
+    /// The salt contains a byte outside [`VALID_SALTS`].
     IllegalChar(u8),
 }
 
@@ -44,9 +74,9 @@ const fn method(
     }
 }
 
-fn build_methods() -> Vec<CryptMethod> {
-    #[cfg(have_libxcrypt)]
-    let mut methods = vec![
+#[cfg(have_libxcrypt)]
+fn libxcrypt_methods() -> Vec<CryptMethod> {
+    let methods = vec![
         method("auto", None, 0, 0, RoundsKind::None, None),
         method("des", Some(""), 2, 2, RoundsKind::None, None),
         method("md5", Some("$1$"), 8, 8, RoundsKind::None, None),
@@ -127,49 +157,11 @@ fn build_methods() -> Vec<CryptMethod> {
         ),
     ];
 
-    #[cfg(all(have_libxcrypt, libxcrypt_sm3))]
-    {
-        methods.push(method(
-            "sm3crypt",
-            Some("$sm3$"),
-            0,
-            0,
-            RoundsKind::Count,
-            Some("ShangMi 3"),
-        ));
-        methods.push(method(
-            "sm3_yescrypt",
-            Some("$sm3y$"),
-            0,
-            0,
-            RoundsKind::Count,
-            Some("ShangMi 3 Yescrypt"),
-        ));
-    }
-    #[cfg(all(have_libxcrypt, libxcrypt_gost))]
-    {
-        methods.push(method(
-            "gost_yescrypt",
-            Some("$gy$"),
-            0,
-            0,
-            RoundsKind::Count,
-            Some("GOST Yescrypt"),
-        ));
-    }
-    #[cfg(all(have_libxcrypt, not(libxcrypt_sm3)))]
-    methods.retain(|m| !m.name.starts_with("sm3"));
-    #[cfg(have_libxcrypt)]
-    methods.push(method(
-        "nt",
-        Some("$3$"),
-        0,
-        0,
-        RoundsKind::None,
-        Some("NT-Hash"),
-    ));
+    methods
+}
 
-    #[cfg(not(have_libxcrypt))]
+#[cfg(not(have_libxcrypt))]
+fn portable_methods() -> Vec<CryptMethod> {
     let methods = vec![
         // Without libxcrypt the pure-Rust backend cannot do yescrypt; auto maps
         // to a conservative SHA-512 password hash.
@@ -232,18 +224,82 @@ fn build_methods() -> Vec<CryptMethod> {
     methods
 }
 
+fn build_methods() -> Vec<CryptMethod> {
+    #[cfg(have_libxcrypt)]
+    let mut methods = libxcrypt_methods();
+    #[cfg(not(have_libxcrypt))]
+    let methods = portable_methods();
+
+    #[cfg(all(have_libxcrypt, libxcrypt_sm3))]
+    {
+        methods.push(method(
+            "sm3crypt",
+            Some("$sm3$"),
+            0,
+            0,
+            RoundsKind::Count,
+            Some("ShangMi 3"),
+        ));
+        methods.push(method(
+            "sm3_yescrypt",
+            Some("$sm3y$"),
+            0,
+            0,
+            RoundsKind::Count,
+            Some("ShangMi 3 Yescrypt"),
+        ));
+    }
+    #[cfg(all(have_libxcrypt, libxcrypt_gost))]
+    {
+        methods.push(method(
+            "gost_yescrypt",
+            Some("$gy$"),
+            0,
+            0,
+            RoundsKind::Count,
+            Some("GOST Yescrypt"),
+        ));
+    }
+    #[cfg(all(have_libxcrypt, not(libxcrypt_sm3)))]
+    methods.retain(|m| !m.name.starts_with("sm3"));
+    #[cfg(have_libxcrypt)]
+    methods.push(method(
+        "nt",
+        Some("$3$"),
+        0,
+        0,
+        RoundsKind::None,
+        Some("NT-Hash"),
+    ));
+
+    methods
+}
+
 static METHODS: std::sync::OnceLock<Vec<CryptMethod>> = std::sync::OnceLock::new();
 
+/// The method table for this build, built once.
 pub fn all() -> &'static [CryptMethod] {
     METHODS.get_or_init(build_methods)
 }
 
+/// Finds a method by its ASCII case-insensitive name.
 pub fn find(name: &[u8]) -> Option<&'static CryptMethod> {
     all()
         .iter()
         .find(|method| method.name.as_bytes().eq_ignore_ascii_case(name))
 }
 
+/// Builds the salt (and prefix) for `method`.
+///
+/// # Errors
+///
+/// Returns [`SaltError`] when a user-supplied salt has the wrong length or
+/// contains a character outside [`VALID_SALTS`].
+///
+/// # Panics
+///
+/// Panics when the salt length does not fit in `u32`, which cannot happen for a
+/// salt the caller could supply or generate.
 pub fn build_salt(
     method: &CryptMethod,
     prefix_override: Option<&str>,
@@ -278,7 +334,7 @@ pub fn build_salt(
             }
         }
         if !argument.is_empty() {
-            let length = argument.len() as u32;
+            let length = u32::try_from(argument.len()).expect("salt length fits u32");
             if length < method.minlen || length > method.maxlen {
                 return Err(SaltError::Length {
                     actual: argument.len(),
@@ -299,21 +355,21 @@ pub fn build_salt(
         }
     }
 
-    let salt_len = if method.minlen != method.maxlen {
-        random_length(method.minlen, method.maxlen)
-    } else {
+    let salt_len = if method.minlen == method.maxlen {
         method.maxlen
+    } else {
+        random_length(method.minlen, method.maxlen)
     };
     let bytes = match generated {
         Some(bytes) => bytes.to_vec(),
-        None => random_salt(salt_len as usize),
+        None => random_salt(usize::try_from(salt_len).expect("salt length fits usize")),
     };
 
     let mut salt = String::new();
     salt.push_str(prefix.unwrap_or(""));
     salt.push_str(&rounds_str);
     for byte in bytes {
-        salt.push(byte as char);
+        salt.push(char::from(byte));
     }
     Ok(salt)
 }
@@ -331,7 +387,7 @@ fn random_length(min: u32, max: u32) -> u32 {
     }
     let mut byte = [0u8; 1];
     fill_entropy(&mut byte);
-    min + (byte[0] as u32 % (max - min + 1))
+    min + (u32::from(byte[0]) % (max - min + 1))
 }
 
 fn random_salt(length: usize) -> Vec<u8> {
@@ -339,6 +395,6 @@ fn random_salt(length: usize) -> Vec<u8> {
     fill_entropy(&mut entropy);
     entropy
         .iter()
-        .map(|&byte| VALID_SALTS[(byte as usize) % VALID_SALTS.len()])
+        .map(|&byte| VALID_SALTS[usize::from(byte) % VALID_SALTS.len()])
         .collect()
 }

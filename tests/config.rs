@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for whois.conf matching.
 use whois::whois::config::match_query_in;
 
 #[test]

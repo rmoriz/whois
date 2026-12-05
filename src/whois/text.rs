@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Byte-oriented string predicates from the original client.
 
-/// `AS123`, `AS 123`, or `AS123:`.
-pub fn is_asn(s: &[u8], allow_space: bool, suffix_separators: Option<&[u8]>) -> bool {
+/// `AS123` or `AS123:`.
+pub fn is_asn(s: &[u8], suffix_separators: Option<&[u8]>) -> bool {
+    asn_from(s, 2, suffix_separators)
+}
+
+/// `AS 123` with an optional space before the number.
+pub fn is_asn_spaced(s: &[u8], suffix_separators: Option<&[u8]>) -> bool {
+    let start = if s.get(2) == Some(&b' ') { 3 } else { 2 };
+    asn_from(s, start, suffix_separators)
+}
+
+fn asn_from(s: &[u8], start: usize, suffix_separators: Option<&[u8]>) -> bool {
     if s.len() < 2 || !s[..2].eq_ignore_ascii_case(b"as") {
         return false;
     }
-    let mut pos = 2;
-    if allow_space && s.get(pos) == Some(&b' ') {
-        pos += 1;
-    }
+    let mut pos = start;
 
     let mut seen_number = false;
     let mut remaining = 6i32;

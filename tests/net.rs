@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for the socket read path.
 use std::io::Write;
 use std::net::TcpListener;
 use whois::whois::net::Connection;

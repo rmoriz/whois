@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// A scripted whois server: each accepted connection gets the next response.
-pub struct FakeWhois {
+pub(crate) struct FakeWhois {
     pub addr: SocketAddr,
 }
 
 impl FakeWhois {
-    pub fn start(responses: Vec<Vec<u8>>) -> Self {
+    pub(crate) fn start(responses: Vec<Vec<u8>>) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let addr = listener.local_addr().unwrap();
         let responses = Arc::new(responses);

@@ -19,13 +19,18 @@ const RIPE_SERVERS: &[&str] = &[
     "whois.nic.ir",
 ];
 
+/// A query string after `queryformat()` has adjusted it for a server.
 #[derive(Debug, Clone)]
 pub struct PreparedQuery {
+    /// Bytes to write to the server.
     pub bytes: Vec<u8>,
+    /// Charset conversion the server needs, if any.
     pub charset: Option<CharsetSpec>,
+    /// RIPE flags were used with a traditional server (warn the user).
     pub warning: bool,
 }
 
+/// Ports `queryformat()`: server-specific flags, charsets and prefixes.
 pub fn queryformat(server: &[u8], flags: &[u8], query: &[u8], client_tag: &[u8]) -> PreparedQuery {
     let mut out = Vec::new();
     let mut is_ripe = false;
@@ -71,11 +76,11 @@ pub fn queryformat(server: &[u8], flags: &[u8], query: &[u8], client_tag: &[u8])
         }
     }
 
-    if !is_ripe && server == b"whois.nic.ad.jp" && text::is_asn(query, true, None) {
+    if !is_ripe && server == b"whois.nic.ad.jp" && text::is_asn_spaced(query, None) {
         out.extend_from_slice(b"AS ");
         out.extend_from_slice(&query[2..]);
     } else if !is_ripe && server == b"whois.arin.net" && !query.contains(&b' ') {
-        if text::is_asn(query, false, None) {
+        if text::is_asn(query, None) {
             out.extend_from_slice(b"a ");
             out.extend_from_slice(&query[2..]);
         } else if ipmath::myinet_aton(query) != 0 || query.contains(&b':') {

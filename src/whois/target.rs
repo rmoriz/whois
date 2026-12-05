@@ -4,6 +4,10 @@
 use crate::whois::tables;
 
 /// What to do for a query, decoded from the upstream control-byte encoding.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the variants mirror the C control-byte encoding and are matched exhaustively by the port and its integration tests"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerTarget {
     /// A normal whois server (possibly `host:port`).
@@ -34,10 +38,14 @@ pub enum ServerTarget {
     Default,
 }
 
+/// Charset conversion for one server, from `data/servers_charset_list`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CharsetSpec {
+    /// Server host name the entry applies to.
     pub name: &'static str,
+    /// Output charset passed to `iconv_open`.
     pub charset: &'static str,
+    /// Extra iconv flags, for example `//TRANSLIT`.
     pub options: Option<&'static str>,
 }
 
@@ -48,6 +56,7 @@ pub const UTF8_CHARSET: CharsetSpec = CharsetSpec {
     options: None,
 };
 
+/// The generated TLD/suffix table, in upstream order.
 pub fn tld_serv() -> &'static [(&'static str, ServerTarget)] {
     tables::TLD_SERV
 }
@@ -56,6 +65,10 @@ pub fn tld_serv() -> &'static [(&'static str, ServerTarget)] {
 ///
 /// The generated tables keep a prefix length instead of a mask, which costs one
 /// byte per entry rather than four.
+#[expect(
+    clippy::as_conversions,
+    reason = "u32::from is not const-callable on the 1.85 MSRV"
+)]
 pub const fn prefix_mask(prefix: u8) -> u32 {
     match prefix {
         0 => 0,
@@ -65,7 +78,7 @@ pub const fn prefix_mask(prefix: u8) -> u32 {
 
 #[inline]
 fn server_target(id: u8) -> ServerTarget {
-    tables::SERVER_TARGETS[id as usize]
+    tables::SERVER_TARGETS[usize::from(id)]
 }
 
 /// `(network, prefix length, target)` in upstream order: most specific prefix
@@ -75,6 +88,7 @@ pub fn ipv4_assign() -> impl Iterator<Item = (u32, u8, ServerTarget)> + 'static 
     (0..nets.len()).map(move |index| (nets[index], masks[index], server_target(servers[index])))
 }
 
+/// IPv6 `(network, prefix length, target)` entries, same order semantics.
 pub fn ipv6_assign() -> impl Iterator<Item = (u32, u8, ServerTarget)> + 'static {
     let (nets, masks, servers) = (tables::IPV6_NET, tables::IPV6_MASK, tables::IPV6_SERVER);
     (0..nets.len()).map(move |index| (nets[index], masks[index], server_target(servers[index])))
@@ -86,10 +100,12 @@ pub fn asn_assign() -> impl Iterator<Item = (u32, u32, ServerTarget)> + 'static 
     (0..first.len()).map(move |index| (first[index], last[index], server_target(servers[index])))
 }
 
+/// The upstream list of new gTLDs.
 pub fn new_gtlds() -> &'static [&'static str] {
     tables::NEW_GTLDS
 }
 
+/// The whois host for a new gTLD.
 pub fn new_gtld_host(tld: &str) -> Option<&'static str> {
     tables::NEW_GTLD_HOSTS
         .iter()
@@ -97,22 +113,27 @@ pub fn new_gtld_host(tld: &str) -> Option<&'static str> {
         .map(|(_, host)| *host)
 }
 
+/// NIC handle prefixes that are looked up before the TLD table.
 pub fn nic_handles_pre() -> &'static [(&'static str, &'static str)] {
     tables::NIC_HANDLES_PRE
 }
 
+/// NIC handle suffixes checked after the TLD table.
 pub fn nic_handles_post() -> &'static [(&'static str, &'static str)] {
     tables::NIC_HANDLES_POST
 }
 
+/// The embedded IANA RDAP bootstrap, ordered by suffix length.
 pub fn rdap_bootstrap() -> &'static [(&'static str, &'static str)] {
     tables::RDAP_BOOTSTRAP
 }
 
+/// TLDs with a project-maintained RDAP base URL.
 pub fn rdap_defaults() -> &'static [(&'static str, &'static str)] {
     tables::RDAP_DEFAULTS
 }
 
+/// Per-server charset conversions.
 pub fn servers_charset() -> &'static [CharsetSpec] {
     tables::SERVERS_CHARSET
 }

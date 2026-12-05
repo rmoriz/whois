@@ -18,7 +18,8 @@ mod backend {
         ) -> *mut c_char;
     }
 
-    pub fn crypt(password: &[u8], salt: &str) -> Option<String> {
+    /// Hashes `password` with `salt`, returning `None` when crypt fails.
+    pub(crate) fn crypt(password: &[u8], salt: &str) -> Option<String> {
         let password = CString::new(password).ok()?;
         let salt = CString::new(salt).ok()?;
         let result = unsafe { libc_crypt(password.as_ptr(), salt.as_ptr()) };
@@ -32,6 +33,7 @@ mod backend {
         Some(String::from_utf8_lossy(bytes).into_owned())
     }
 
+    /// Builds a salt for `prefix` with libxcrypt's `crypt_gensalt`.
     pub fn gensalt(prefix: Option<&str>, rounds: u32, entropy: &[u8; 64]) -> Option<String> {
         let prefix = match prefix {
             Some(prefix) => Some(CString::new(prefix).ok()?),
@@ -60,10 +62,12 @@ mod backend {
 
 #[cfg(not(have_libxcrypt))]
 mod backend {
-    pub fn crypt(password: &[u8], salt: &str) -> Option<String> {
+    /// Hashes `password` with the pure-Rust `pwhash` backend.
+    pub(crate) fn crypt(password: &[u8], salt: &str) -> Option<String> {
         pwhash::unix::crypt(password, salt).ok()
     }
 
+    /// The fallback backend cannot generate salts.
     pub fn gensalt(_prefix: Option<&str>, _rounds: u32, _entropy: &[u8; 64]) -> Option<String> {
         None
     }

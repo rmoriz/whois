@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for the generated lookup tables.
 use whois::whois::target::*;
 
 #[test]

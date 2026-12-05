@@ -11,19 +11,24 @@ enum State {
     ToTheEnd,
 }
 
+/// Tracks disclaimer sections while a WHOIS response is being filtered.
 #[derive(Debug)]
 pub struct DisclaimerFilter {
     state: State,
 }
 
 impl DisclaimerFilter {
-    pub fn new(enabled: bool) -> Self {
+    /// Creates a filter that removes the known disclaimer sections.
+    pub fn new() -> Self {
         Self {
-            state: if enabled {
-                State::NotStarted
-            } else {
-                State::Disabled
-            },
+            state: State::NotStarted,
+        }
+    }
+
+    /// Creates a filter that passes every line through.
+    pub fn disabled() -> Self {
+        Self {
+            state: State::Disabled,
         }
     }
 
@@ -73,5 +78,11 @@ impl DisclaimerFilter {
     /// False means the disclaimer text changed and the program should abort.
     pub fn verified(&self) -> bool {
         !matches!(self.state, State::Hiding(_))
+    }
+}
+
+impl Default for DisclaimerFilter {
+    fn default() -> Self {
+        Self::new()
     }
 }

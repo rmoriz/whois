@@ -7,31 +7,64 @@ use std::os::unix::ffi::OsStrExt;
 
 use crate::getopt::{self, HasArg, OptDef, ParsedOpt};
 use crate::i18n;
-use crate::whois::normalize;
+use crate::whois::normalize::{self, EmojiFallback};
 
 const RIPEFLAGS: &[u8] = b"abBcdFGKlLmMrRx";
 const RIPEFLAGSP: &[u8] = b"gisTtvq";
 
+/// Which query protocol the user asked for.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the two protocols are the complete set and are constructed by the parser and tests"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryMode {
+    /// Traditional WHOIS, the default when a server is known.
     Whois,
+    /// RDAP, opt-in via `--rdap`.
     Rdap,
 }
 
+/// The parsed command line.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the fields are independent command-line switches, not a state machine"
+)]
 #[derive(Debug)]
 pub struct Cli {
+    /// `-h`/`--host`: explicit server or RDAP base URL.
     pub server: Option<Vec<u8>>,
+    /// `-p`/`--port`: explicit port for the first server.
     pub port: Option<Vec<u8>>,
+    /// The normalized query string.
     pub query: Vec<u8>,
+    /// RIPE flags collected from the short options.
     pub flags: Vec<u8>,
+    /// `--no-parse`: leave the query arguments joined instead of normalizing.
     pub nopar: bool,
+    /// `--verbose`: explain what is being done.
     pub verbose: bool,
+    /// `--no-recursion`: do not follow registry-to-registrar referrals.
     pub no_recursion: bool,
+    /// `-H`: hide the known legal disclaimers.
     pub hide_discl: bool,
+    /// Client tag announced to RIPE-style servers.
     pub client_tag: Vec<u8>,
+    /// Explicit protocol, when `--rdap` or `--whois` was given.
     pub mode: Option<QueryMode>,
+    /// `--json`: print the raw RDAP response body.
     pub raw_json: bool,
+    /// `--emoji`: allow the Punycode compatibility-emoji fallback.
     pub emoji: bool,
+}
+
+/// Converts a short-option byte to the `i32` code `getopt_long` returns.
+#[expect(
+    clippy::as_conversions,
+    reason = "u8 to i32 is infallible, but From is not const-callable on the 1.85 MSRV"
+)]
+const fn opt_code(code: u8) -> i32 {
+    code as i32
 }
 
 static LONGOPTS: &[OptDef] = &[
@@ -58,102 +91,102 @@ static LONGOPTS: &[OptDef] = &[
     OptDef {
         name: "server",
         has_arg: HasArg::Required,
-        val: b'h' as i32,
+        val: opt_code(b'h'),
     },
     OptDef {
         name: "host",
         has_arg: HasArg::Required,
-        val: b'h' as i32,
+        val: opt_code(b'h'),
     },
     OptDef {
         name: "port",
         has_arg: HasArg::Required,
-        val: b'p' as i32,
+        val: opt_code(b'p'),
     },
     OptDef {
         name: "exact",
         has_arg: HasArg::Required,
-        val: b'x' as i32,
+        val: opt_code(b'x'),
     },
     OptDef {
         name: "all-more",
         has_arg: HasArg::Required,
-        val: b'M' as i32,
+        val: opt_code(b'M'),
     },
     OptDef {
         name: "one-more",
         has_arg: HasArg::Required,
-        val: b'm' as i32,
+        val: opt_code(b'm'),
     },
     OptDef {
         name: "all-less",
         has_arg: HasArg::Required,
-        val: b'L' as i32,
+        val: opt_code(b'L'),
     },
     OptDef {
         name: "one-less",
         has_arg: HasArg::Required,
-        val: b'l' as i32,
+        val: opt_code(b'l'),
     },
     OptDef {
         name: "reverse-domain",
         has_arg: HasArg::Required,
-        val: b'd' as i32,
+        val: opt_code(b'd'),
     },
     OptDef {
         name: "irt",
         has_arg: HasArg::Required,
-        val: b'c' as i32,
+        val: opt_code(b'c'),
     },
     OptDef {
         name: "abuse-contact",
         has_arg: HasArg::No,
-        val: b'b' as i32,
+        val: opt_code(b'b'),
     },
     OptDef {
         name: "brief",
         has_arg: HasArg::No,
-        val: b'F' as i32,
+        val: opt_code(b'F'),
     },
     OptDef {
         name: "primary-keys",
         has_arg: HasArg::No,
-        val: b'K' as i32,
+        val: opt_code(b'K'),
     },
     OptDef {
         name: "persistent-connection",
         has_arg: HasArg::No,
-        val: b'k' as i32,
+        val: opt_code(b'k'),
     },
     OptDef {
         name: "no-referenced",
         has_arg: HasArg::No,
-        val: b'r' as i32,
+        val: opt_code(b'r'),
     },
     OptDef {
         name: "no-filtering",
         has_arg: HasArg::No,
-        val: b'B' as i32,
+        val: opt_code(b'B'),
     },
     OptDef {
         name: "no-grouping",
         has_arg: HasArg::No,
-        val: b'G' as i32,
+        val: opt_code(b'G'),
     },
     OptDef {
         name: "select-types",
         has_arg: HasArg::Required,
-        val: b'T' as i32,
+        val: opt_code(b'T'),
     },
     OptDef {
         name: "all-sources",
         has_arg: HasArg::No,
-        val: b'a' as i32,
+        val: opt_code(b'a'),
     },
     OptDef {
         name: "sources",
         has_arg: HasArg::Required,
-        val: b's' as i32,
+        val: opt_code(b's'),
     },
     OptDef {
         name: "types",
@@ -173,12 +206,12 @@ static LONGOPTS: &[OptDef] = &[
     OptDef {
         name: "template",
         has_arg: HasArg::Required,
-        val: b't' as i32,
+        val: opt_code(b't'),
     },
     OptDef {
         name: "ripe-verbose",
         has_arg: HasArg::Required,
-        val: b'v' as i32,
+        val: opt_code(b'v'),
     },
     OptDef {
         name: "list-versions",
@@ -252,9 +285,15 @@ static LONGOPTS: &[OptDef] = &[
     },
 ];
 
+/// Parses the command line into a [`Cli`].
+///
+/// # Panics
+///
+/// Panics when an argument contains a NUL byte, which cannot be passed to the
+/// C `getopt_long`.
 pub fn parse_from(argv: Vec<OsString>) -> Cli {
     let argv = getopt::merge_args(std::env::var_os("WHOIS_OPTIONS").as_deref(), argv);
-    let (options, rest) = getopt::parse(argv, "abBcdFg:Gh:Hi:IKlLmMp:q:rRs:t:T:v:V:x", LONGOPTS);
+    let (options, rest) = getopt::parse(&argv, "abBcdFg:Gh:Hi:IKlLmMp:q:rRs:t:T:v:V:x", LONGOPTS);
 
     let mut cli = Cli {
         server: None,
@@ -292,7 +331,14 @@ pub fn parse_from(argv: Vec<OsString>) -> Cli {
         cli.hide_discl = true;
     }
 
-    cli.query = normalize::normalize_domain_with(&cli.query, cli.emoji);
+    cli.query = normalize::normalize_domain_with(
+        &cli.query,
+        if cli.emoji {
+            EmojiFallback::On
+        } else {
+            EmojiFallback::Off
+        },
+    );
     cli
 }
 
@@ -316,24 +362,26 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
         return;
     }
 
-    if (0..=255).contains(&code) && RIPEFLAGS.contains(&(code as u8)) {
-        cli.flags.push(b'-');
-        cli.flags.push(code as u8);
-        cli.flags.push(b' ');
-        return;
-    }
-    if (0..=255).contains(&code) && RIPEFLAGSP.contains(&(code as u8)) {
-        cli.flags.push(b'-');
-        cli.flags.push(code as u8);
-        cli.flags.push(b' ');
-        if let Some(arg) = &option.arg {
-            cli.flags.extend_from_slice(arg.as_bytes());
+    if let Ok(byte) = u8::try_from(code) {
+        if RIPEFLAGS.contains(&byte) {
+            cli.flags.push(b'-');
+            cli.flags.push(byte);
+            cli.flags.push(b' ');
+            return;
         }
-        cli.flags.push(b' ');
-        if code == b't' as i32 || code == b'v' as i32 || code == b'q' as i32 {
-            cli.nopar = true;
+        if RIPEFLAGSP.contains(&byte) {
+            cli.flags.push(b'-');
+            cli.flags.push(byte);
+            cli.flags.push(b' ');
+            if let Some(arg) = &option.arg {
+                cli.flags.extend_from_slice(arg.as_bytes());
+            }
+            cli.flags.push(b' ');
+            if code == i32::from(b't') || code == i32::from(b'v') || code == i32::from(b'q') {
+                cli.nopar = true;
+            }
+            return;
         }
-        return;
     }
 
     match code {
@@ -341,19 +389,19 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
         21 => cli.mode = Some(QueryMode::Whois),
         22 => cli.raw_json = true,
         23 => cli.emoji = true,
-        code if code == b'h' as i32 => {
+        code if code == i32::from(b'h') => {
             if let Some(arg) = &option.arg {
                 cli.server = Some(arg.as_bytes().to_vec());
             }
         }
-        code if code == b'V' as i32 => {
+        code if code == i32::from(b'V') => {
             if let Some(arg) = &option.arg {
                 cli.client_tag = arg.as_bytes().to_vec();
             }
         }
-        code if code == b'H' as i32 => cli.hide_discl = true,
-        code if code == b'I' as i32 => cli.server = Some(vec![0x0e]),
-        code if code == b'p' as i32 => {
+        code if code == i32::from(b'H') => cli.hide_discl = true,
+        code if code == i32::from(b'I') => cli.server = Some(vec![0x0e]),
+        code if code == i32::from(b'p') => {
             if let Some(arg) = &option.arg {
                 cli.port = Some(arg.as_bytes().to_vec());
             }
@@ -377,6 +425,7 @@ fn handle_option(cli: &mut Cli, option: &ParsedOpt) {
     }
 }
 
+/// Prints the `--help` text and exits with `error`.
 pub fn usage(error: i32) -> ! {
     let chunks = [
         "Usage: whois [OPTION]... OBJECT...\n\n-h HOST, --host HOST   connect to server HOST\n-p PORT, --port PORT   connect to PORT\n-I                     query whois.iana.org and follow its referral\n-H                     hide legal disclaimers\n",

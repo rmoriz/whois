@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests for the whois command line.
 use std::ffi::OsString;
 use whois::whois::cli::parse_from;
 
