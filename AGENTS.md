@@ -88,7 +88,10 @@ uses Secure Transport.
 - Generators support `--check`; CI verifies that committed tables match the
   generators and snapshots. Do not edit generated tables by hand.
 - A weekly workflow refreshes the lists and commits data only. The project
-  version stays `0.3.0`; data updates must not touch `Cargo.toml`.
+  version stays `0.3.0`; data updates must not touch `Cargo.toml`. Because the
+  commit is pushed with `GITHUB_TOKEN` and cannot start other workflows, the
+  job dispatches `binaries.yml` itself so the rolling `latest` release follows
+  the new data.
 - Keep the lookup semantics: most-specific prefixes first, first match wins;
   IPv6 is limited to the first 32 bits for C compatibility.
 
