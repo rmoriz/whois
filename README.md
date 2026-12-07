@@ -338,11 +338,11 @@ a registry used a different sequence, pass the `xn--` form directly.
 
 ## Client identification
 
-- WHOIS sends `-V rmoriz/0.3.0` to RIPE-like servers (overridable with
+- WHOIS sends `-V rmoriz/0.3.1` to RIPE-like servers (overridable with
   `-V TAG`). RIPE treats an identifier without a comma as client information
   only; a comma would trigger proxy accounting and is deliberately not included.
 - RDAP sends `Accept: application/rdap+json` and
-  `User-Agent: whois-rmoriz/0.3.0 (+https://github.com/rmoriz/whois)`.
+  `User-Agent: whois-rmoriz/0.3.1 (+https://github.com/rmoriz/whois)`.
 
 ## Status
 

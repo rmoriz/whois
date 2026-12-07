@@ -58,8 +58,8 @@ uses Secure Transport.
 - `--help` must stay identical to the C client. New options (`--rdap`,
   `--whois`, `--json`, `--emoji`) are deliberately hidden from it and
   documented in the README.
-- `--version` is project-specific (`0.3.0`), names the 5.6.6 base and Marco
-  d'Itri. The RIPE client tag is `rmoriz/0.3.0`; keep it comma-free.
+- `--version` is project-specific (`0.3.1`), names the 5.6.6 base and Marco
+  d'Itri. The RIPE client tag is `rmoriz/0.3.1`; keep it comma-free.
 - RDAP is the default when a server is known (`data/rdap_defaults`, then the
   embedded IANA bootstrap). `--whois`, `-h`, `-p`, `-I`, RIPE flags and
   `whois.conf` force WHOIS. There is no automatic RDAP-to-WHOIS fallback.
@@ -88,7 +88,7 @@ uses Secure Transport.
 - Generators support `--check`; CI verifies that committed tables match the
   generators and snapshots. Do not edit generated tables by hand.
 - A twice-weekly workflow (Monday and Wednesday) refreshes the lists and
-  commits data only. The project version stays `0.3.0`; data updates must not
+  commits data only. The project version stays `0.3.1`; data updates must not
   touch `Cargo.toml`. Because the commit is pushed with `GITHUB_TOKEN` and
   cannot start other workflows, the job dispatches `binaries.yml` itself so the
   rolling `latest` release follows the new data.

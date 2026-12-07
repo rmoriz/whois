@@ -8,7 +8,7 @@
 # Build from the repository root:
 #   cd alpine && abuild -r
 pkgname=whois-rmoriz
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=0
 pkgdesc="Behaviour-compatible WHOIS client and mkpasswd (Rust port of Debian's whois)"
 url="https://github.com/rmoriz/whois"

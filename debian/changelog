@@ -1,3 +1,16 @@
+whois-rmoriz (0.3.1-1) unstable; urgency=medium
+
+  * Document protocol selection, the RDAP /domain to /nameserver fallback
+    and the WHOIS referral state machines in docs/SPECIAL-CASES.md, and
+    correct the note about RDAP HTTP errors: a 404 exits 0.
+  * Adopt the strict BeautifulRust clippy lint set and clear it, so
+    `cargo clippy --all-targets -- -D warnings` gates again. No behaviour
+    change; the generated lookup tables are only reformatted.
+  * Refresh the address lists twice a week (Monday and Wednesday) and let
+    that job rebuild the rolling `latest` release.
+
+ -- Roland Moriz <roland@moriz.de>  Mon, 07 Dec 2026 23:07:17 +0100
+
 whois-rmoriz (0.3.0-1) unstable; urgency=medium
 
   * Use the platform TLS stack (Secure Transport on macOS, OpenSSL
