@@ -2,8 +2,10 @@ name: Update data lists
 
 on:
   schedule:
-    # Weekly, Monday 03:17 UTC.
+    # Twice weekly: Monday and Wednesday, 03:17 UTC. The Wednesday run picks up
+    # RIR files that appear mid-week instead of waiting for the next Monday.
     - cron: "17 3 * * 1"
+    - cron: "17 3 * * 3"
   workflow_dispatch:
 
 permissions:
@@ -57,7 +59,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           summary=$(git diff --cached --stat | tail -n 1)
-          git commit -m "chore: weekly data list update" -m "$summary"
+          git commit -m "chore: scheduled data list update" -m "$summary"
           git push
 
       # A push made with GITHUB_TOKEN does not start other workflows, so the
@@ -78,7 +80,7 @@ jobs:
             const body = [
               `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               "",
-              "The weekly ASN/IPv4/IPv6 refresh or the test suite failed.",
+              "The scheduled ASN/IPv4/IPv6 refresh or the test suite failed.",
               "The lists were not committed.",
             ].join("\n");
             const { data: issues } = await github.rest.issues.listForRepo({
