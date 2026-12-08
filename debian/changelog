@@ -8,6 +8,13 @@ whois-rmoriz (0.3.1-1) unstable; urgency=medium
     change; the generated lookup tables are only reformatted.
   * Refresh the address lists twice a week (Monday and Wednesday) and let
     that job rebuild the rolling `latest` release.
+  * Build entirely offline: the crates.io dependencies are vendored into
+    the orig tarball instead of being fetched by `cargo vendor` during the
+    build, which the Debian buildds cannot do. dh_clean no longer removes
+    vendor/*/Cargo.toml.orig, which cargo needs for its checksums.
+  * Add debian/watch for the GitHub release tags, build-depend on pkgconf
+    instead of the obsolete pkg-config, and ship DEP-5 copyright
+    information for the vendored crates.
 
  -- Roland Moriz <roland@moriz.de>  Mon, 07 Dec 2026 23:07:17 +0100
 

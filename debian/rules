@@ -8,15 +8,29 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all future=+lfs
 # only meant for the self-contained macOS release tarballs.
 unexport WHOIS_STATIC_SYSTEM_LIBS
 
+# The crates.io dependencies are vendored into the orig tarball (see
+# debian/README.source), so the build itself never needs network access --
+# which is what the Debian buildds require.
 VENDOR_DIR := $(CURDIR)/vendor
 
 %:
 	dh $@
 
-# vendor the crates.io dependencies, so that the actual build needs no network
-override_dh_auto_configure:
+# Maintainer helper: refresh vendor/ before the orig tarball is created.
+# The build never calls this.
+vendor:
 	cargo vendor --locked "$(VENDOR_DIR)" >/dev/null
+	@echo "vendor/ refreshed -- belongs into the orig tarball, see debian/README.source"
 
+override_dh_auto_configure:
+	@test -d "$(VENDOR_DIR)" || { \
+		echo "E: vendor/ is missing from the source tree." >&2; \
+		echo "E: The orig tarball has to carry the vendored crates." >&2; \
+		echo "E: Rebuild the source package from git (make source)." >&2; \
+		exit 1; \
+	}
+
+# The vendor/ directory makes the build fully offline; no network access.
 override_dh_auto_build:
 	cargo build --release --locked --offline \
 		--config 'source.crates-io.replace-with="vendored-sources"' \
@@ -47,14 +61,20 @@ override_dh_auto_install:
 	install -m 0755 debian/link-whois-rmoriz debian/whois-rmoriz/usr/sbin/link-whois-rmoriz
 	install -m 0755 debian/unlink-whois-rmoriz debian/whois-rmoriz/usr/sbin/unlink-whois-rmoriz
 
+# vendor/ is part of the source, only generated build output is removed.
+# dh_clean deletes *.orig (backup file cleanup), which would remove
+# vendor/*/Cargo.toml.orig and break cargo's checksum verification.
+override_dh_clean:
+	dh_clean -Xvendor/
+
 override_dh_auto_clean:
 	dh_auto_clean
-	rm -rf vendor debian/man
+	rm -rf debian/man
 
 # data/debian-changelog is the changelog of the ported C client.
 override_dh_installchangelogs:
 	dh_installchangelogs data/debian-changelog
 
-.PHONY: override_dh_auto_configure override_dh_auto_build override_dh_auto_test
-.PHONY: override_dh_auto_install override_dh_auto_clean
+.PHONY: override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_clean
+.PHONY: override_dh_auto_install override_dh_auto_clean vendor
 .PHONY: override_dh_installchangelogs

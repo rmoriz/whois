@@ -5,16 +5,26 @@ Build a binary package from a git checkout with:
 
   dpkg-buildpackage -us -uc -b
 
-The package builds offline after the dependencies are vendored. The
-debian/rules configure step runs
+The crates.io dependencies are vendored into the orig tarball, so the
+build itself is fully offline -- the Debian buildds have no network
+access. vendor/ therefore has to be present in the unpacked source; the
+build refuses to start without it.
 
-  cargo vendor --locked vendor
+To create the source package (orig tarball including vendor/, then
+debian.tar.xz and .dsc) use the helper from the debian-upload container:
 
-which needs network access the first time, or a populated cargo registry
-cache. The build itself then runs with --offline and the vendored sources,
-so it is reproducible and does not touch crates.io. vendor/ and the
-generated debian/man/ pages are removed by debian/rules clean and excluded
-from the source package.
+  make source            # builds ../whois-rmoriz_<version>.orig.tar.gz etc.
+
+or by hand from a clean export:
+
+  make -f debian/rules vendor
+  # orig tarball: git export without debian/, including vendor/
+  debuild -S -sa
+
+vendor/ is refreshed with `make -f debian/rules vendor`, which is the only
+step that needs network access and is not run during the build. vendor/
+is part of the source, the generated debian/man/ pages are not.
+
 
 The unit and golden tests are not part of the package build: the fidelity
 tests need a local build of the C reference and network access. CI runs

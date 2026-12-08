@@ -1,7 +1,8 @@
+# target/ and the generated man pages are build output and stay out of the
+# source package. vendor/ is NOT ignored: the vendored crates ship inside the
+# orig tarball, so the package builds without network access.
 tar-ignore = target
-tar-ignore = vendor
 tar-ignore = reference
 tar-ignore = .superpowers
 extend-diff-ignore = ^debian/man/
 extend-diff-ignore = ^target/
-extend-diff-ignore = ^vendor/
