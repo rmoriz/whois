@@ -36,7 +36,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libidn2-dev libcrypt-dev libssl-dev gettext locales
+      - run: sudo apt-get -o DPkg::Lock::Timeout=300 update && sudo apt-get -o DPkg::Lock::Timeout=300 install -y pkg-config libidn2-dev libcrypt-dev libssl-dev gettext locales
       - run: sudo locale-gen de_DE.UTF-8 fr_FR.UTF-8
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
@@ -73,7 +73,7 @@ jobs:
       # Pinned MSRV. The ref is a Rust toolchain, not an action version;
       # Dependabot must not bump it.
       - uses: dtolnay/rust-toolchain@1.85.0
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libidn2-dev libcrypt-dev libssl-dev
+      - run: sudo apt-get -o DPkg::Lock::Timeout=300 update && sudo apt-get -o DPkg::Lock::Timeout=300 install -y pkg-config libidn2-dev libcrypt-dev libssl-dev
       - run: cargo check --locked --all-targets
       - run: cargo check --locked --features pure-idn
 
@@ -130,7 +130,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       # A hosted Ubuntu image has pkg-config and the -dev packages already;
       # ci100 is a plain Debian, so the job installs what it compiles against.
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libidn2-dev libcrypt-dev libssl-dev
+      - run: sudo apt-get -o DPkg::Lock::Timeout=300 update && sudo apt-get -o DPkg::Lock::Timeout=300 install -y pkg-config libidn2-dev libcrypt-dev libssl-dev
       - run: ./scripts/generate-as-list.py --check
       - run: ./scripts/generate-ip4-list.py --check
       - run: ./scripts/generate-ip6-list.py --check
@@ -154,7 +154,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libidn2-dev libcrypt-dev libssl-dev gettext locales perl
+      - run: sudo apt-get -o DPkg::Lock::Timeout=300 update && sudo apt-get -o DPkg::Lock::Timeout=300 install -y build-essential pkg-config libidn2-dev libcrypt-dev libssl-dev gettext locales perl
       - run: sudo locale-gen de_DE.UTF-8 fr_FR.UTF-8
       - name: Build C reference 5.6.6
         run: |

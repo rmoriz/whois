@@ -66,5 +66,8 @@ cp "$built" "$root/dist/whois-rmoriz_$arch.apk"
 ls -l "$root/dist/whois-rmoriz_$arch.apk"
 
 if [ -n "${RUN_UID:-}" ]; then
-  chown "${RUN_UID}:${RUN_GID:-$RUN_UID}" "$root/dist/whois-rmoriz_$arch.apk"
+  # The directory too: it is created as root here, and a job that later needs
+  # to clean the workspace cannot unlink the package from a root-owned
+  # directory, even when the file itself belongs to the runner user.
+  chown "${RUN_UID}:${RUN_GID:-$RUN_UID}" "$root/dist" "$root/dist/whois-rmoriz_$arch.apk"
 fi
