@@ -27,7 +27,15 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Linux jobs run on the repository's own runner when it is online and on a
+  # hosted image otherwise; `pick-runner.yml` makes that call. macOS, arm64 and
+  # the BSD VMs are left on hosted runners.
+  pick:
+    uses: ./.github/workflows/pick-runner.yml
+    secrets: inherit
+
   build:
+    needs: pick
     strategy:
       fail-fast: false
       matrix:
@@ -46,7 +54,7 @@ jobs:
     concurrency:
       group: binaries-${{ github.ref }}-${{ matrix.target }}
       cancel-in-progress: true
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && needs.pick.outputs.label || matrix.os }}
     steps:
       - uses: actions/checkout@v7
 
@@ -93,6 +101,7 @@ jobs:
   # Alpine is the only musl target: ship an .apk that links the distribution's
   # openssl and libidn2 instead of a static binary carrying its own TLS stack.
   alpine:
+    needs: pick
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +113,7 @@ jobs:
     concurrency:
       group: binaries-${{ github.ref }}-alpine-${{ matrix.arch }}
       cancel-in-progress: true
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'ubuntu-latest' && needs.pick.outputs.label || matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - name: Build in Alpine
@@ -125,6 +134,8 @@ jobs:
           retention-days: 14
 
   debian:
+    # Container jobs run as root and leave root-owned files in the shared
+    # ci100 workspace; package builds stay on a hosted runner.
     strategy:
       fail-fast: false
       matrix:
@@ -234,8 +245,8 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [debian, build, alpine, freebsd, openbsd, netbsd]
-    runs-on: ubuntu-latest
+    needs: [debian, build, alpine, freebsd, openbsd, netbsd, pick]
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
     # Never cancel an upload halfway; a queued publish runs after this one.
     concurrency:
       group: binaries-publish-${{ github.ref }}
