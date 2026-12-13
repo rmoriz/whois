@@ -5,6 +5,8 @@
 /tests/tmp/
 /vendor/
 /debian/man/
+/result
+/result-*
 *.mo
 .DS_Store
 .superpowers/

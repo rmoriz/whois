@@ -16,6 +16,8 @@ cargo build --release
 cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+nix build .#                       # package.nix, built from this checkout
+nix develop                        # toolchain plus the pkg-config libraries
 ```
 
 Golden tests against the C reference:
@@ -45,6 +47,9 @@ uses Secure Transport.
 - `po/` — upstream gettext catalogs, embedded at build time.
 - `alpine/APKBUILD` — Alpine package definition;
   `scripts/build-alpine-apk.sh` builds it inside `alpine:3.22`.
+- `package.nix` — Nix derivation, shared verbatim with nixpkgs;
+  `flake.nix` is the thin repository wrapper (`nix build .#`, `nix develop`).
+  Keep `package.nix` callPackage-clean: no flake references, no local paths.
 - `docs/SPECIAL-CASES.md` — protocol selection, nameserver handling, WHOIS
   referrals, RDAP redirects and every fallback/exception.
 - `tests/fidelity.rs` — byte-exact comparisons with the C reference.
@@ -118,7 +123,9 @@ uses Secure Transport.
 - Releases: tags `v*` publish versioned assets; every source push also moves
   the rolling `latest` release. Asset names are `whois-<target>.tar.gz`,
   `whois-rmoriz_<arch>.deb` and `whois-rmoriz_<arch>.apk`. `pkgver` in
-  `alpine/APKBUILD` and the version in `debian/changelog` follow `Cargo.toml`.
+  `alpine/APKBUILD`, the version in `debian/changelog` and `version` in
+  `package.nix` follow `Cargo.toml`; the weekly data refresh must not touch
+  any of them.
 - Commit messages explain why, not just what.
 - Do not add `Co-Authored-By: Claude` or other agent trailers.
 - Keep `Cargo.lock`, `data/sources/*.csv`, `data/sources/*.tsv.gz` and

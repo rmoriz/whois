@@ -37,6 +37,21 @@ whois nic.google
 The formula installs `whois-rmoriz` and `mkpasswd-rmoriz`, so the commands do
 not shadow `/usr/bin/whois` or the `mkpasswd` shipped with `expect`.
 
+Nix and NixOS, straight from this repository:
+
+```sh
+nix run github:rmoriz/whois -- nic.google
+nix profile install github:rmoriz/whois
+```
+
+The flake builds the checkout, so what you get is the current data lists and
+not a release tarball. `nix develop` gives a shell with the Rust toolchain and
+the libraries `build.rs` looks for through `pkg-config` (`libidn2`,
+`libxcrypt`, OpenSSL). The package installs `whois-rmoriz` and
+`mkpasswd-rmoriz` like the Debian and Alpine packages do. It is not in nixpkgs
+yet, so nothing is served from `cache.nixos.org` and the first build compiles
+locally; `package.nix` is meant to be upstreamed as-is.
+
 Debian and Ubuntu packages for amd64 and arm64 are attached to the same
 releases:
 
