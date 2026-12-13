@@ -38,6 +38,12 @@ jobs:
 
       - uses: actions/checkout@v7
 
+      # debian/rules refuses to build without vendor/: the orig tarball carries
+      # the vendored crates so the build itself needs no network. A git checkout
+      # does not, so vendor here -- this is the only step that downloads crates.
+      - name: Vendor the crates.io dependencies
+        run: make -f debian/rules vendor
+
       - name: Build package
         run: dpkg-buildpackage -us -uc -b
 
