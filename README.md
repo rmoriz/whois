@@ -186,6 +186,8 @@ overridden.
 - `reference/` — C reference (gitignored)
 - `src/whois/` — client, query logic, protocol handling
 - `src/mkpasswd/` — methods, salt construction, CLI
+- `debian/`, `alpine/`, `package.nix` — distribution packaging for Debian,
+  Alpine and Nix; `flake.nix` is the `nix build .#` / `nix develop` wrapper
 - `tests/fidelity.rs` — golden harness
 
 ## Platforms
